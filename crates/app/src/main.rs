@@ -70,6 +70,11 @@ fn main() -> Result<()> {
                 let Some(part) = it.next() else { bail!("--take-part needs a part: a slot name, tree, skills, config or all") };
                 start.take_part = Some(part.clone());
             }
+            "--view" => {
+                let Some(source) = it.next() else { bail!("--view needs a build code or a file with one") };
+                start.view = Some(read_code(source)?);
+            }
+            "--view-back" => start.view_back = true,
             "--compare" => {
                 let Some(source) = it.next() else { bail!("--compare needs a build code or a file with one") };
                 start.compare = Some(read_code(source)?);

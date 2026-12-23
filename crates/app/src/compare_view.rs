@@ -21,6 +21,8 @@ pub struct Wish {
     pub cards: Option<(Option<String>, Option<String>)>,
     /// Открыть дерево окном с наложением двух билдов.
     pub open_tree: bool,
+    /// Открыть другой билд целиком, без сравнения.
+    pub view: Option<String>,
 }
 
 #[derive(Default)]
@@ -152,6 +154,7 @@ impl CompareView {
             }
         };
         let mut reset = false;
+        let mut view = false;
         let mut clicked: Option<(bool, String)> = None;
         let mut close: Option<bool> = None;
         let open = self.open.clone();
@@ -177,6 +180,9 @@ impl CompareView {
                     hero_card(ui, tr, other_art, &c.other, "cmp.other", OTHER);
                     if let Some(slot) = icons(ui, tr, art, &c.other, &differing, open.1.as_deref(), OTHER) {
                         clicked = Some((false, slot));
+                    }
+                    if ui.add(egui::Button::new(RichText::new(tr.t("cmp.view")).size(13.0).color(MID)).frame(false)).clicked() && !busy {
+                        view = true;
                     }
                     if ui.add(egui::Button::new(RichText::new(tr.t("cmp.change")).size(13.0).color(MID)).frame(false)).clicked() {
                         reset = true;
@@ -267,6 +273,9 @@ impl CompareView {
             });
             ui.add_space(20.0);
         });
+        if view {
+            wish.view = self.code.clone();
+        }
         if reset {
             self.code = None;
             self.data = None;

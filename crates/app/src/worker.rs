@@ -5,14 +5,18 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, class_art, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown, Engine, IconRef,
-    IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
+    build_icon_sheets, class_art, decode_code, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown,
+    Engine, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
     /// Билд-пример: чародейка 90 уровня с «Искрой».
     Demo,
     LoadCode(String),
+    /// Посмотреть чужой билд из кода. Свой билд откладывается и ждёт возврата.
+    View(String),
+    /// Вернуть свой билд после просмотра чужого.
+    Return,
     /// Взять узел дерева или убрать его.
     Toggle(u32),
     /// Посчитать, что изменит клик по узлу.
@@ -66,6 +70,8 @@ pub enum Reply {
         demo: Option<bool>,
     },
     Tree(Box<TreeBundle>),
+    /// Чей билд сейчас открыт: код чужого при просмотре или ничего, когда открыт свой. Приходит перед `Build`.
+    Viewing(Option<String>),
     Slots(Vec<SlotInfo>),
     Item(ItemDetail),
     Trial(ItemDetail),
@@ -146,6 +152,9 @@ impl Worker {
                     Ok((summary, state)) => Reply::Build { summary, state, demo },
                     Err(e) => fail(e),
                 };
+                // Свой билд, отложенный на время просмотра чужого: код и признак примера.
+                let mut own: Option<(String, bool)> = None;
+                let mut is_demo = false;
                 let mut art_shown: Option<(String, u32)> = None;
                 let mut other_art_shown: Option<(String, u32)> = None;
                 let mut queue: Vec<Cmd> = Vec::new();
@@ -165,14 +174,34 @@ impl Worker {
                         !matches!(c, Cmd::Preview(_)) || Some(i - 1) == last_preview
                     });
                     match queue.remove(0) {
-                        cmd @ (Cmd::Demo | Cmd::LoadCode(_)) => {
-                            let demo = matches!(cmd, Cmd::Demo);
-                            let loaded = match cmd {
-                                Cmd::LoadCode(code) => engine.load_code(&code),
-                                _ => engine.load_demo(),
+                        cmd @ (Cmd::Demo | Cmd::LoadCode(_) | Cmd::View(_) | Cmd::Return) => {
+                            let (code, demo, view) = match cmd {
+                                Cmd::LoadCode(code) => (Some(code), false, None),
+                                Cmd::View(code) => (Some(code.clone()), false, Some(code)),
+                                Cmd::Return => match &own {
+                                    Some((code, demo)) => (Some(code.clone()), *demo, None),
+                                    None => continue,
+                                },
+                                _ => (None, true, None),
+                            };
+                            let was_viewing = own.is_some();
+                            let loaded = match &code {
+                                // Плохой код отсеиваем до того, как тронуть билд.
+                                Some(code) => decode_code(code).and_then(|_| {
+                                    if view.is_some() && own.is_none() {
+                                        own = Some((engine.export_code()?, is_demo));
+                                    }
+                                    engine.load_code(code)
+                                }),
+                                None => engine.load_demo(),
                             };
                             match loaded {
                                 Ok(()) => {
+                                    if view.is_none() {
+                                        own = None;
+                                    }
+                                    is_demo = demo;
+                                    send(Reply::Viewing(view));
                                     send(build(Some(demo)));
                                     send(
                                         match engine.tree().and_then(|tree| {
@@ -184,7 +213,15 @@ impl Worker {
                                         },
                                     );
                                 }
-                                Err(e) => send(fail(e)),
+                                Err(e) => {
+                                    // Чужой билд мог загрузиться наполовину: возвращаем свой.
+                                    if view.is_some() && !was_viewing {
+                                        if let Some((code, _)) = own.take() {
+                                            let _ = engine.load_code(&code);
+                                        }
+                                    }
+                                    send(fail(e))
+                                }
                             }
                         }
                         Cmd::Toggle(id) => send(match engine.toggle_node(id) {

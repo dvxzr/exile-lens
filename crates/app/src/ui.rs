@@ -48,6 +48,9 @@ pub struct Start {
     pub try_text: Option<String>,
     /// Открыть разбор урона.
     pub damage: bool,
+    /// Открыть чужой билд из этого кода для просмотра, а с `view_back` сразу вернуться к своему.
+    pub view: Option<String>,
+    pub view_back: bool,
     /// Открыть сравнение с билдом из этого кода.
     pub compare: Option<String>,
     /// После сравнения забрать эту часть, тем же путём, что и кнопка.
@@ -138,6 +141,10 @@ struct App {
     start_hover: Option<u32>,
     start_take: Option<u32>,
     start_take_part: Option<String>,
+    start_view: Option<String>,
+    start_view_back: bool,
+    /// Код чужого билда, который сейчас открыт для просмотра. Свой билд ждёт в движке.
+    viewing: Option<String>,
     busy: bool,
     error: Option<Failure>,
     tr: Tr,
@@ -214,6 +221,9 @@ impl App {
             start_hover: start.hover,
             start_take: start.take,
             start_take_part: start.take_part,
+            start_view: start.view,
+            start_view_back: start.view_back,
+            viewing: None,
             busy: true,
             error: None,
             tr: Tr::new(start.lang.unwrap_or_else(saved_lang)),
@@ -267,6 +277,15 @@ impl App {
                         self.busy = true;
                         self.worker.send(Cmd::Toggle(id));
                     }
+                    if let Some(code) = self.start_view.take() {
+                        self.view(code);
+                    }
+                }
+                Reply::Viewing(code) => {
+                    if code.is_some() && std::mem::take(&mut self.start_view_back) {
+                        self.worker.send(Cmd::Return);
+                    }
+                    self.viewing = code;
                 }
                 Reply::Preview { id, preview } => {
                     if let Some(t) = &mut self.tree {
@@ -386,6 +405,13 @@ impl eframe::App for App {
             .show_separator_line(true)
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 0)))
             .show(ui, |ui| self.top(ui));
+        if self.viewing.is_some() {
+            egui::Panel::top("viewing")
+                .exact_size(48.0)
+                .show_separator_line(true)
+                .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(24, 0)))
+                .show(ui, |ui| self.view_bar(ui));
+        }
         egui::Panel::left("stats")
             .exact_size(300.0)
             .resizable(false)
@@ -438,6 +464,38 @@ impl App {
             tree.set_overlay(None);
             self.tree_popup = false;
         }
+    }
+
+    /// Открывает чужой билд целиком. Свой билд движок откладывает до возврата.
+    fn view(&mut self, code: String) {
+        self.busy = true;
+        self.error = None;
+        self.tab = Tab::Overview;
+        self.worker.send(Cmd::View(code));
+    }
+
+    /// Полоса под шапкой, пока открыт чужой билд: что происходит и как вернуться.
+    fn view_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
+            ui.painter().circle_filled(dot.center(), 4.0, WARN);
+            ui.label(RichText::new(self.tr.t("view.title")).color(WARN).variation("wght", 500.0));
+            ui.add(egui::Label::new(RichText::new(self.tr.t("view.note")).size(13.0).color(DIM)).truncate());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let free = !self.busy;
+                if ui.add_enabled(free, egui::Button::new(self.tr.t("view.compare"))).clicked() {
+                    // Чужой билд становится правой стороной сравнения, свой возвращается слева.
+                    self.compare = CompareView::with_code(self.viewing.clone());
+                    self.tab = Tab::Compare;
+                    self.busy = true;
+                    self.worker.send(Cmd::Return);
+                }
+                if ui.add_enabled(free, egui::Button::new(self.tr.t("view.back"))).clicked() {
+                    self.busy = true;
+                    self.worker.send(Cmd::Return);
+                }
+            });
+        });
     }
 
     fn top(&mut self, ui: &mut egui::Ui) {
@@ -661,6 +719,10 @@ impl App {
             }
             return;
         }
+        if self.tab == Tab::Compare && self.viewing.is_some() {
+            ui.label(RichText::new(self.tr.t("view.cmp_hint")).color(DIM));
+            return;
+        }
         if self.tab == Tab::Compare {
             let wish = self.compare.ui(ui, &self.tr, &mut self.art, self.overview.art(), self.busy);
             if let Some((left, right)) = wish.cards {
@@ -679,6 +741,9 @@ impl App {
             if let Some(part) = wish.take {
                 self.busy = true;
                 self.worker.send(Cmd::Take(part));
+            }
+            if let Some(code) = wish.view {
+                self.view(code);
             }
             return;
         }
@@ -804,6 +869,9 @@ impl App {
                     self.busy = true;
                     self.error = None;
                     self.worker.send(Cmd::LoadCode(self.code.clone()));
+                }
+                if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
+                    self.view(self.code.clone());
                 }
                 if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
                     self.busy = true;
