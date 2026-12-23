@@ -8,7 +8,9 @@ local function shown(node)
 end
 
 -- Слоты снаряжения. Гнездо самоцвета в дереве это тоже слот: он есть, пока гнездо взято.
-local GEAR = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+-- После основного снаряжения идут второй набор оружия, фласки и обереги.
+local GEAR = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
+	"Weapon 1 Swap", "Weapon 2 Swap", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
 
 function lens.socket_of(slotName)
 	return tonumber(tostring(slotName):match("^Jewel (%d+)$"))
@@ -16,7 +18,9 @@ end
 
 function lens.gear_slots()
 	local list = {}
-	for _, name in ipairs(GEAR) do list[#list + 1] = name end
+	for _, name in ipairs(GEAR) do
+		if build.itemsTab.slots[name] then list[#list + 1] = name end
+	end
 	local sockets = {}
 	for id in pairs(build.spec.allocNodes) do
 		if build.itemsTab.sockets[id] then sockets[#sockets + 1] = id end

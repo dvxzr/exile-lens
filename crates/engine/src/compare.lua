@@ -3,7 +3,8 @@
 local json = require "dkjson"
 local lens = __lensTree
 
-local SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+local SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
+	"Weapon 1 Swap", "Weapon 2 Swap", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
 local SECTIONS = { tree = "Tree", skills = "Skills", config = "Config" }
 local STATS = { "CombinedDPS", "TotalDPS", "AverageHit", "Speed", "CritChance", "CritMultiplier", "Life", "EnergyShield", "Mana", "Spirit",
 	"Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int" }

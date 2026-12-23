@@ -514,9 +514,13 @@ fn spark_build_survives_export_and_import() {
 
     // Вещи: в примере надеты все десять слотов и самоцвет, вклад вещи и её строк сходится с расчётом.
     let slots = engine.slots().unwrap();
-    assert_eq!(slots.len(), 11);
+    // Десять основных слотов, самоцвет и две фласки надеты; второй набор оружия и обереги пусты.
+    assert_eq!(slots.len(), 18);
+    let extra = ["Weapon 1 Swap", "Weapon 2 Swap", "Charm 1", "Charm 2", "Charm 3"];
+    assert!(slots.iter().filter(|s| extra.contains(&s.slot.as_str())).all(|s| s.item.is_none()));
+    assert_eq!(slots.iter().find(|s| s.slot == "Flask 1").unwrap().item.as_ref().unwrap().base, "Colossal Life Flask");
     assert!(
-        slots.iter().all(|s| s.item.is_some()),
+        slots.iter().filter(|s| !extra.contains(&s.slot.as_str())).all(|s| s.item.is_some()),
         "пустые слоты: {:?}",
         slots.iter().filter(|s| s.item.is_none()).map(|s| &s.slot).collect::<Vec<_>>()
     );

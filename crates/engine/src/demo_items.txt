@@ -125,3 +125,11 @@ Implicits: 0
 14% increased Lightning Damage
 4% increased Cast Speed
 12% increased Critical Hit Chance for Spells
+---
+Flask 1
+Rarity: NORMAL
+Colossal Life Flask
+---
+Flask 2
+Rarity: NORMAL
+Colossal Mana Flask

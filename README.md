@@ -21,8 +21,8 @@ An open-source alternative to Path of Building: faster and easier to read.
   Before unsaved changes would be lost (another build is opened or the window is closed) the app
   asks whether to save them.
 - Overview: class art, damage by type, what holds your damage up and what would raise it,
-  a gear grid with the contribution of every item, and a skills table. Clicking a skill makes
-  it the main one.
+  equipment laid out like on the character (with flasks, charms, jewels and both weapon sets),
+  and a skills table. Clicking a skill makes it the main one.
 - "What would strengthen the skill": the app tries every unique item in the game and the nearest
   notable tree nodes on your build and lists the best ones, with the damage gain and the cost of
   the swap. One button equips the item or takes the node with its path. Items are counted with
