@@ -152,8 +152,8 @@ impl Worker {
                     Ok((summary, state)) => Reply::Build { summary, state, demo },
                     Err(e) => fail(e),
                 };
-                // Свой билд, отложенный на время просмотра чужого: код и признак примера.
-                let mut own: Option<(String, bool)> = None;
+                // Свой билд, отложенный на время просмотра чужого: код, имя и признак примера.
+                let mut own: Option<(String, String, bool)> = None;
                 let mut is_demo = false;
                 let mut art_shown: Option<(String, u32)> = None;
                 let mut other_art_shown: Option<(String, u32)> = None;
@@ -175,23 +175,24 @@ impl Worker {
                     });
                     match queue.remove(0) {
                         cmd @ (Cmd::Demo | Cmd::LoadCode(_) | Cmd::View(_) | Cmd::Return) => {
-                            let (code, demo, view) = match cmd {
-                                Cmd::LoadCode(code) => (Some(code), false, None),
-                                Cmd::View(code) => (Some(code.clone()), false, Some(code)),
+                            let (code, name, demo, view) = match cmd {
+                                Cmd::LoadCode(code) => (Some(code), String::new(), false, None),
+                                Cmd::View(code) => (Some(code.clone()), String::new(), false, Some(code)),
                                 Cmd::Return => match &own {
-                                    Some((code, demo)) => (Some(code.clone()), *demo, None),
+                                    Some((code, name, demo)) => (Some(code.clone()), name.clone(), *demo, None),
                                     None => continue,
                                 },
-                                _ => (None, true, None),
+                                _ => (None, String::new(), true, None),
                             };
                             let was_viewing = own.is_some();
                             let loaded = match &code {
                                 // Плохой код отсеиваем до того, как тронуть билд.
-                                Some(code) => decode_code(code).and_then(|_| {
+                                Some(code) => decode_code(code).and_then(|xml| {
                                     if view.is_some() && own.is_none() {
-                                        own = Some((engine.export_code()?, is_demo));
+                                        // Имя билда в код не попадает, поэтому хранится рядом.
+                                        own = Some((engine.export_code()?, engine.summary()?.name, is_demo));
                                     }
-                                    engine.load_code(code)
+                                    engine.load_xml(&xml, &name)
                                 }),
                                 None => engine.load_demo(),
                             };
@@ -216,8 +217,8 @@ impl Worker {
                                 Err(e) => {
                                     // Чужой билд мог загрузиться наполовину: возвращаем свой.
                                     if view.is_some() && !was_viewing {
-                                        if let Some((code, _)) = own.take() {
-                                            let _ = engine.load_code(&code);
+                                        if let Some((code, name, _)) = own.take() {
+                                            let _ = decode_code(&code).and_then(|xml| engine.load_xml(&xml, &name));
                                         }
                                     }
                                     send(fail(e))

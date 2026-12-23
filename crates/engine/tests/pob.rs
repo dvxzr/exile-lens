@@ -184,7 +184,8 @@ fn spark_build_survives_export_and_import() {
     engine.load_code(&other_code).unwrap();
     assert!((engine.summary().unwrap().stat("CombinedDPS") / other_dps - 1.0).abs() < 1e-6);
     assert_eq!(engine.slots().unwrap().iter().find(|s| s.slot == "Ring 1").unwrap().item.as_ref().unwrap().name, "Test Band");
-    engine.load_code(&own_code).unwrap();
+    // Имя билда в код не попадает: при возврате оно передаётся отдельно.
+    engine.load_xml(&exile_lens_engine::decode_code(&own_code).unwrap(), &mine_before.name).unwrap();
     assert_eq!(engine.summary().unwrap(), mine_before, "после просмотра свой билд тот же");
     engine.load_demo().unwrap();
 
