@@ -1,0 +1,118 @@
+Weapon 1
+Rarity: RARE
+Storm Song
+Siphoning Wand
+Quality: 20
+Implicits: 0
++118 to maximum Mana
+82% increased Spell Damage
++3 to Level of all Lightning Spell Skills
+24% increased Cast Speed
+48% increased Critical Hit Chance for Spells
+Gain 22% of Damage as Extra Lightning Damage
+---
+Weapon 2
+Rarity: RARE
+Mind Beacon
+Crystal Focus
+Quality: 20
+Implicits: 0
++62 to maximum Energy Shield
+74% increased Energy Shield
++96 to maximum Mana
+19% increased Cast Speed
+58% increased Spell Damage
+---
+Helmet
+Rarity: RARE
+Dread Crown
+Ancestral Tiara
+Quality: 20
+Implicits: 0
++71 to maximum Energy Shield
+68% increased Energy Shield
++124 to maximum Life
++88 to maximum Mana
++34% to Lightning Resistance
++27 to Intelligence
+---
+Body Armour
+Rarity: RARE
+Soul Shroud
+Vile Robe
+Quality: 20
+Implicits: 0
++88 to maximum Energy Shield
+92% increased Energy Shield
++142 to maximum Life
++38% to Fire Resistance
++36% to Cold Resistance
++19% to Chaos Resistance
+---
+Gloves
+Rarity: RARE
+Storm Grip
+Sirenscale Gloves
+Quality: 20
+Implicits: 0
++44 to maximum Energy Shield
++96 to maximum Life
++62 to maximum Mana
++31% to Fire Resistance
++24 to Intelligence
+---
+Boots
+Rarity: RARE
+Gale Stride
+Sekhema Sandals
+Quality: 20
+Implicits: 0
+30% increased Movement Speed
++52 to maximum Energy Shield
++104 to maximum Life
++33% to Cold Resistance
++29% to Lightning Resistance
+---
+Amulet
+Rarity: RARE
+Mind Locket
+Lapis Amulet
+Implicits: 1
++13 to Intelligence
++2 to Level of all Spell Skills
+36% increased Spell Damage
++128 to maximum Life
+31% increased Critical Hit Chance
++142 to maximum Mana
+---
+Ring 1
+Rarity: RARE
+Storm Loop
+Sapphire Ring
+Implicits: 1
++26% to Cold Resistance
++136 to maximum Mana
+17% increased Cast Speed
+34% increased Lightning Damage
++31% to Fire Resistance
+---
+Ring 2
+Rarity: RARE
+Rune Coil
+Topaz Ring
+Implicits: 1
++27% to Lightning Resistance
++112 to maximum Life
++98 to maximum Mana
++22% to Chaos Resistance
++29 to Intelligence
+---
+Belt
+Rarity: RARE
+Grim Cord
+Fine Belt
+Implicits: 0
++148 to maximum Life
++104 to maximum Mana
++32% to Fire Resistance
++244 to Stun Threshold

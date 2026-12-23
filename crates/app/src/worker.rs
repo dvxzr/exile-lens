@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use exile_lens_engine::{build_icon_sheets, CodeError, Engine, IconRef, IconSheet, NodePreview, Summary, Tree, TreeState};
+use exile_lens_engine::{
+    build_icon_sheets, CodeError, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
+};
 
 pub enum Cmd {
     /// Билд-пример: чародейка 90 уровня с «Искрой».
@@ -14,6 +16,14 @@ pub enum Cmd {
     Toggle(u32),
     /// Посчитать, что изменит клик по узлу.
     Preview(u32),
+    /// Слоты снаряжения с вкладом каждой вещи.
+    Slots,
+    /// Карточка вещи в слоте.
+    Item(String),
+    /// Примерка вещи из текста: слот и текст.
+    TryItem(String, String),
+    /// Надеть вещь из текста: слот и текст.
+    Equip(String, String),
 }
 
 /// Дерево вместе с картинками узлов. Приходит после загрузки билда.
@@ -31,6 +41,9 @@ pub enum Reply {
         demo: Option<bool>,
     },
     Tree(Box<TreeBundle>),
+    Slots(Vec<SlotInfo>),
+    Item(ItemDetail),
+    Trial(ItemDetail),
     Preview {
         id: u32,
         preview: NodePreview,
@@ -124,6 +137,14 @@ impl Worker {
                         }
                         Cmd::Toggle(id) => send(match engine.toggle_node(id) {
                             Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::Slots => send(engine.slots().map_or_else(&fail, Reply::Slots)),
+                        Cmd::Item(slot) => send(engine.item_detail(&slot).map_or_else(&fail, Reply::Item)),
+                        Cmd::TryItem(slot, text) => send(engine.try_item(&slot, &text).map_or_else(&fail, Reply::Trial)),
+                        Cmd::Equip(slot, text) => send(match engine.equip_item(&slot, &text) {
+                            Ok(true) => build(None),
+                            Ok(false) => Reply::Failed(Failure { key: Some("err.item_slot"), detail: String::new() }),
                             Err(e) => fail(e),
                         }),
                         Cmd::Preview(id) => send(match engine.node_preview(id) {

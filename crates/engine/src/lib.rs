@@ -16,9 +16,11 @@ use base64::Engine as _;
 use mlua::{Lua, Table};
 
 mod icons;
+mod items;
 mod tree;
 
 pub use icons::{build_icon_sheets, IconRef, IconSheet};
+pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
 pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
 
 /// Почему код билда не удалось прочитать. Окно показывает эти причины на языке пользователя.
@@ -43,6 +45,8 @@ impl std::error::Error for CodeError {}
 
 const BOOT: &str = include_str!("boot.lua");
 const TREE: &str = include_str!("tree.lua");
+const ITEMS: &str = include_str!("items.lua");
+const DEMO_ITEMS: &str = include_str!("demo_items.txt");
 
 /// Короткая сводка по загруженному билду.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -102,6 +106,7 @@ impl Engine {
         lx(lua.load(BOOT).set_name("=exile-lens/boot.lua").exec()).context("Path of Building failed to start")?;
         let lens: Table = lx(lua.load(TREE).set_name("=exile-lens/tree.lua").eval())?;
         lx(lua.globals().set("__lensTree", lens))?;
+        lx(lua.load(ITEMS).set_name("=exile-lens/items.lua").exec())?;
         Ok(Engine { lua })
     }
 
@@ -124,7 +129,16 @@ impl Engine {
             build.skillsTab:PasteSocketGroup("Spark 20/0  1\n")
             "#,
         )?;
-        self.recalc()
+        self.recalc()?;
+        // Вещи примера описаны текстом в том же виде, в каком их копирует игра.
+        for block in DEMO_ITEMS.split("\n---\n") {
+            let (slot, text) = block.trim().split_once('\n').ok_or_else(|| anyhow!("a demo item has no slot line"))?;
+            let reason = self.equip_reason(slot.trim(), text)?;
+            if reason != "ok" {
+                bail!("the demo item for {slot} could not be equipped: {reason}");
+            }
+        }
+        Ok(())
     }
 
     /// Загружает билд из XML, как его хранит PoB.
@@ -193,6 +207,13 @@ impl Engine {
 
     pub(crate) fn call_lens(&self, func: &str, arg: Option<u32>) -> Result<String> {
         lx(self.lens_fn(func)?.call::<String>(arg))
+    }
+
+    pub(crate) fn call_lens_text(&self, func: &str, args: &[&str]) -> Result<mlua::Value> {
+        let args: Vec<mlua::Value> = lx(args.iter().map(|a| self.lua.create_string(a).map(mlua::Value::String)).collect())?;
+        let value = lx(self.lens_fn(func)?.call::<mlua::Value>(mlua::MultiValue::from_vec(args)))?;
+        self.check()?;
+        Ok(value)
     }
 
     pub(crate) fn call_toggle(&self, id: u32) -> Result<bool> {

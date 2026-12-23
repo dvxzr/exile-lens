@@ -40,6 +40,50 @@ fn spark_build_survives_export_and_import() {
     let demo = engine.summary().unwrap();
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
+    assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Вещи: в примере надеты все десять слотов, вклад вещи и её строк сходится с расчётом.
+    let slots = engine.slots().unwrap();
+    assert_eq!(slots.len(), 10);
+    assert!(
+        slots.iter().all(|s| s.item.is_some()),
+        "пустые слоты: {:?}",
+        slots.iter().filter(|s| s.item.is_none()).map(|s| &s.slot).collect::<Vec<_>>()
+    );
+    let wand = engine.item_detail("Weapon 1").unwrap();
+    assert_eq!((wand.name.as_str(), wand.base.as_str(), wand.rarity.as_str()), ("Storm Song", "Siphoning Wand", "RARE"));
+    assert_eq!(wand.lines.len(), 6);
+    assert!(wand.lines.iter().all(|l| !l.unsupported), "движок понял все строки жезла: {:?}", wand.lines);
+    let gain = |changes: &[exile_lens_engine::StatChange], key: &str| changes.iter().find(|c| c.key == key).map(|c| c.after / c.before);
+    assert!(gain(&wand.changes, "CombinedDPS").unwrap() > 1.5, "жезл заметно поднимает урон");
+    for l in &wand.lines {
+        println!("{:55} {:?}", l.text, l.changes.iter().map(|c| format!("{} {:.1}->{:.1}", c.key, c.before, c.after)).collect::<Vec<_>>());
+    }
+    let spell = wand.lines.iter().find(|l| l.text.contains("increased Spell Damage")).unwrap();
+    assert!(gain(&spell.changes, "CombinedDPS").unwrap() > 1.05);
+    let robe = engine.item_detail("Body Armour").unwrap();
+    assert!(robe.props.iter().any(|p| p.key == "EnergyShield" && p.value > 100.0), "{:?}", robe.props);
+    // Примерка не меняет билд, а её обещание сбывается после надевания.
+    let ring = "Rarity: RARE\nTest Band\nSapphire Ring\nImplicits: 1\n+25% to Cold Resistance\n60% increased Lightning Damage\n+150 to maximum Life";
+    let now = engine.summary().unwrap();
+    let trial = engine.try_item("Ring 1", ring).unwrap();
+    assert_eq!(engine.summary().unwrap().stat("Life"), now.stat("Life"));
+    assert!(trial.changes.iter().any(|c| c.key == "Life"));
+    assert!(engine.try_item("Ring 1", "это не вещь").unwrap().unreadable);
+    assert!(engine.try_item("Helmet", ring).unwrap().wrong_slot);
+    assert!(!engine.equip_item("Helmet", ring).unwrap());
+    assert!(engine.equip_item("Ring 1", ring).unwrap());
+    let worn = engine.summary().unwrap();
+    for c in &trial.changes {
+        assert!(
+            (worn.stat(&c.key) - c.after).abs() < 1e-6 * c.after.abs().max(1.0),
+            "{}: обещано {}, стало {}",
+            c.key,
+            c.after,
+            worn.stat(&c.key)
+        );
+    }
+    engine.load_demo().unwrap();
+
     // Дерево: узлы и связи выгружаются, узел берётся вместе с путём и убирается обратно.
     let tree = engine.tree().unwrap();
     assert!(tree.nodes.len() > 2000 && tree.edges.len() > 2000, "узлов {}, связей {}", tree.nodes.len(), tree.edges.len());

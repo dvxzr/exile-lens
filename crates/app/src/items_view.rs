@@ -1,0 +1,351 @@
+//! Экран вещей: слоты, карточка с вкладом каждой строки и примерка вещи из текста.
+
+use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
+use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
+
+use crate::gains::changes;
+use crate::i18n::Tr;
+use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
+
+/// Что экран просит у движка после кадра.
+#[derive(Default)]
+pub struct Wish {
+    pub slots: bool,
+    pub detail: Option<String>,
+    pub try_item: Option<(String, String)>,
+    pub equip: Option<(String, String)>,
+}
+
+pub struct ItemsView {
+    slots: Option<Vec<SlotInfo>>,
+    slots_asked: bool,
+    pub selected: String,
+    detail: Option<ItemDetail>,
+    detail_asked: bool,
+    pub try_text: String,
+    trial: Option<ItemDetail>,
+    /// Текст, для которого посчитана примерка: надеть можно только его.
+    trial_text: String,
+    trial_asked: bool,
+    /// Посчитать примерку сразу, без нажатия кнопки. Нужно для снимков окна.
+    pub try_now: bool,
+    /// Примерка только что посчитана: прокрутить к ней.
+    show_trial: bool,
+}
+
+impl Default for ItemsView {
+    fn default() -> Self {
+        ItemsView {
+            slots: None,
+            slots_asked: false,
+            selected: "Weapon 1".into(),
+            detail: None,
+            detail_asked: false,
+            try_text: String::new(),
+            trial: None,
+            trial_text: String::new(),
+            trial_asked: false,
+            try_now: false,
+            show_trial: false,
+        }
+    }
+}
+
+fn slot_key(slot: &str) -> &'static str {
+    match slot {
+        "Weapon 1" => "slot.weapon1",
+        "Weapon 2" => "slot.weapon2",
+        "Helmet" => "slot.helmet",
+        "Body Armour" => "slot.body",
+        "Gloves" => "slot.gloves",
+        "Boots" => "slot.boots",
+        "Amulet" => "slot.amulet",
+        "Ring 1" => "slot.ring1",
+        "Ring 2" => "slot.ring2",
+        _ => "slot.belt",
+    }
+}
+
+fn rarity(code: &str) -> (&'static str, Color32) {
+    match code {
+        "UNIQUE" | "RELIC" => ("rarity.unique", Color32::from_rgb(0xd9, 0x9a, 0x62)),
+        "RARE" => ("rarity.rare", Color32::from_rgb(0xe3, 0xd5, 0x8a)),
+        "MAGIC" => ("rarity.magic", Color32::from_rgb(0x9a, 0xa8, 0xf5)),
+        _ => ("rarity.normal", Color32::from_rgb(0xc8, 0xc8, 0xc8)),
+    }
+}
+
+impl ItemsView {
+    /// Билд изменился: всё посчитанное устарело.
+    pub fn invalidate(&mut self) {
+        self.slots_asked = false;
+        self.detail_asked = false;
+        self.trial = None;
+        self.trial_asked = false;
+    }
+
+    /// Загружен другой билд: старые вещи показывать нельзя.
+    pub fn reset(&mut self) {
+        self.slots = None;
+        self.detail = None;
+        self.invalidate();
+    }
+
+    pub fn set_slots(&mut self, slots: Vec<SlotInfo>) {
+        self.slots = Some(slots);
+    }
+
+    pub fn set_detail(&mut self, detail: ItemDetail) {
+        if detail.slot == self.selected {
+            self.detail = Some(detail);
+        }
+    }
+
+    pub fn set_trial(&mut self, detail: ItemDetail) {
+        if detail.slot == self.selected {
+            self.trial = Some(detail);
+            self.show_trial = true;
+        }
+    }
+
+    /// Всё, что должно быть на экране, уже посчитано.
+    pub fn settled(&self) -> bool {
+        self.slots.is_some() && self.detail.is_some() && (!self.trial_asked || self.trial.is_some()) && !self.try_now && !self.show_trial
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
+        let mut wish = Wish::default();
+        if !self.slots_asked {
+            self.slots_asked = true;
+            wish.slots = true;
+        }
+        if !self.detail_asked {
+            self.detail_asked = true;
+            wish.detail = Some(self.selected.clone());
+        }
+        if self.try_now && !self.try_text.trim().is_empty() {
+            self.try_now = false;
+            self.ask_trial(&mut wish);
+        }
+
+        let mut pick = None;
+        egui::Panel::left("item-slots")
+            .exact_size(330.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("slots").show(ui, |ui| match &self.slots {
+                    None => {
+                        ui.label(RichText::new(tr.t("items.loading")).color(DIM));
+                    }
+                    Some(slots) => {
+                        for s in slots {
+                            if slot_row(ui, tr, s, s.slot == self.selected) {
+                                pick = Some(s.slot.clone());
+                            }
+                        }
+                    }
+                });
+            });
+        if let Some(slot) = pick.filter(|s| *s != self.selected) {
+            self.selected = slot.clone();
+            self.detail = None;
+            self.trial = None;
+            self.trial_asked = false;
+            wish.detail = Some(slot);
+        }
+
+        egui::ScrollArea::vertical().id_salt("card").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(640.0));
+            match &self.detail {
+                None => {
+                    ui.label(RichText::new(tr.t("items.loading")).color(DIM));
+                }
+                Some(d) if d.empty => {
+                    ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
+                    ui.label(RichText::new(tr.t("items.empty")).family(display()).size(22.0).variation("wght", 500.0));
+                }
+                Some(d) => card(ui, tr, d, "items.gives", "items.nothing"),
+            }
+            ui.add_space(22.0);
+            self.try_box(ui, tr, &mut wish);
+        });
+        wish
+    }
+
+    fn ask_trial(&mut self, wish: &mut Wish) {
+        self.trial = None;
+        self.trial_asked = true;
+        self.trial_text = self.try_text.clone();
+        wish.try_item = Some((self.selected.clone(), self.try_text.clone()));
+    }
+
+    fn try_box(&mut self, ui: &mut egui::Ui, tr: &Tr, wish: &mut Wish) {
+        Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
+            ui.label(RichText::new(tr.t("items.try_title")).size(17.0).variation("wght", 500.0));
+            ui.label(RichText::new(tr.t("items.try_hint")).size(13.0).color(DIM));
+            ui.add_space(4.0);
+            ui.add(
+                egui::TextEdit::multiline(&mut self.try_text)
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(tr.t("items.try_placeholder")),
+            );
+            ui.add_space(4.0);
+            let has_text = !self.try_text.trim().is_empty();
+            // Надеть можно только то, что уже примерено и подошло.
+            let fits = self.trial.as_ref().is_some_and(|t| !t.unreadable && !t.wrong_slot) && self.trial_text == self.try_text;
+            ui.horizontal(|ui| {
+                if ui.add_enabled(has_text, egui::Button::new(tr.t("items.compare"))).clicked() {
+                    self.ask_trial(wish);
+                }
+                if ui.add_enabled(fits, egui::Button::new(tr.t("items.equip"))).clicked() {
+                    wish.equip = Some((self.selected.clone(), self.try_text.clone()));
+                    self.try_text.clear();
+                }
+            });
+            match &self.trial {
+                Some(t) if t.unreadable => {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr.t("err.item_unreadable")).color(WARN));
+                }
+                Some(t) if t.wrong_slot => {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr.t("err.item_slot")).color(WARN));
+                }
+                Some(t) => {
+                    ui.add_space(10.0);
+                    ui.separator();
+                    if self.show_trial {
+                        self.show_trial = false;
+                        ui.scroll_to_cursor(Some(egui::Align::TOP));
+                    }
+                    ui.add_space(8.0);
+                    card(ui, tr, t, "items.trial_title", "items.same");
+                }
+                None if self.trial_asked => {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr.t("app.calculating")).color(DIM));
+                }
+                None => {}
+            }
+        });
+    }
+}
+
+/// Строка слота в списке. Возвращает, нажали ли на неё.
+fn slot_row(ui: &mut egui::Ui, tr: &Tr, s: &SlotInfo, selected: bool) -> bool {
+    let fill = if selected { FIELD } else { Color32::TRANSPARENT };
+    let stroke = if selected { Stroke::new(1.0, LINE) } else { Stroke::NONE };
+    let inner = Frame::new().fill(fill).stroke(stroke).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
+        match &s.item {
+            Some(item) => {
+                ui.label(RichText::new(&item.name).color(rarity(&item.rarity).1).variation("wght", 500.0));
+                let gains = changes(&item.changes, tr);
+                let text = gains.iter().take(2).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
+                if !text.is_empty() {
+                    ui.label(RichText::new(text).size(13.0).color(if gains[0].1 { UP } else { WARN }));
+                }
+            }
+            None => {
+                ui.label(RichText::new(tr.t("items.empty")).color(MID));
+            }
+        }
+    });
+    let response = inner.response.interact(egui::Sense::click());
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.add_space(2.0);
+    response.clicked()
+}
+
+fn gains_block(ui: &mut egui::Ui, tr: &Tr, list: &[StatChange], nothing: &str) {
+    let gains = changes(list, tr);
+    if gains.is_empty() {
+        ui.label(RichText::new(tr.t(nothing)).color(DIM));
+    }
+    for (text, good) in gains {
+        ui.label(RichText::new(text).color(if good { UP } else { WARN }));
+    }
+}
+
+/// Карточка вещи: название, что она даёт, собственные показатели и строки с вкладом каждой.
+fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &str) {
+    let (rarity_key, color) = rarity(&d.rarity);
+    ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
+    ui.label(RichText::new(&d.name).family(display()).size(22.0).color(color).variation("wght", 500.0));
+    let base = if d.base == d.name { tr.t(rarity_key).to_owned() } else { format!("{}, {}", d.base, tr.t(rarity_key)) };
+    ui.label(RichText::new(base).size(13.0).color(DIM));
+    ui.add_space(10.0);
+    ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
+    gains_block(ui, tr, &d.changes, nothing);
+
+    let prop = |key: &str| d.props.iter().find(|p| p.key == key).map(|p| p.value);
+    let mut rows: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = prop("TotalDPS") {
+        rows.push(("prop.dps", tr.num(v, 1)));
+    }
+    if let (Some(a), Some(b)) = (prop("PhysicalMin"), prop("PhysicalMax")) {
+        rows.push(("prop.phys", format!("{}–{}", tr.num(a, 0), tr.num(b, 0))));
+    }
+    if let Some(v) = prop("ElementalDPS") {
+        rows.push(("prop.elemental", tr.num(v, 1)));
+    }
+    if let Some(v) = prop("CritChance") {
+        rows.push(("stat.crit", format!("{}%", tr.num(v, 2))));
+    }
+    if let Some(v) = prop("AttackRate") {
+        rows.push(("prop.aps", tr.num(v, 2)));
+    }
+    for (key, label) in [("Armour", "stat.armour"), ("Evasion", "stat.evasion"), ("EnergyShield", "stat.es")] {
+        if let Some(v) = prop(key) {
+            rows.push((label, tr.num(v, 0)));
+        }
+    }
+    if let Some(v) = prop("Quality") {
+        rows.push(("prop.quality", format!("+{}%", tr.num(v, 0))));
+    }
+    if !rows.is_empty() {
+        ui.add_space(8.0);
+        ui.separator();
+        for (label, value) in rows {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr.t(label)).color(MID));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(value));
+            });
+        }
+    }
+
+    let mut last_group = "";
+    for line in &d.lines {
+        if line.group != last_group {
+            ui.add_space(8.0);
+            ui.separator();
+            last_group = &line.group;
+        }
+        let gains = changes(&line.changes, tr);
+        let gain = if line.unsupported {
+            Some((tr.t("items.unsupported").to_owned(), DIM))
+        } else {
+            let text = gains.iter().take(2).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
+            (!text.is_empty()).then(|| (text, if gains[0].1 { UP } else { WARN }))
+        };
+        // Сначала справа ставится вклад, оставшееся место занимает текст строки.
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                if let Some((text, color)) = gain {
+                    ui.label(RichText::new(text).size(13.0).color(color));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
+                    let color = if line.group == "explicit" { INK } else { MID };
+                    ui.label(RichText::new(&line.text).color(color));
+                });
+            });
+        });
+    }
+}

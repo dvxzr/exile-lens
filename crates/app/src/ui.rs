@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, 
 use exile_lens_engine::Summary;
 
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
+use crate::items_view::ItemsView;
 use crate::paths;
 use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Failure, Reply, Worker};
@@ -34,12 +35,17 @@ pub struct Start {
     pub take: Option<u32>,
     /// Язык на этот запуск. Без него берётся сохранённый выбор.
     pub lang: Option<Lang>,
+    /// Открыть вещи, выбрать слот и сразу примерить вещь из текста.
+    pub items: bool,
+    pub slot: Option<String>,
+    pub try_text: Option<String>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Overview,
     Tree,
+    Items,
 }
 
 pub fn run(start: Start) -> Result<()> {
@@ -54,7 +60,7 @@ pub fn run(start: Start) -> Result<()> {
         .map_err(|e| anyhow!("the window did not open: {e}"))
 }
 
-fn display() -> FontFamily {
+pub fn display() -> FontFamily {
     FontFamily::Name("display".into())
 }
 
@@ -93,6 +99,7 @@ struct App {
     build: Option<(Summary, bool)>,
     tree_state: exile_lens_engine::TreeState,
     tree: Option<TreeView>,
+    items: ItemsView,
     tab: Tab,
     start_hover: Option<u32>,
     start_take: Option<u32>,
@@ -124,7 +131,24 @@ impl App {
             build: None,
             tree_state: Default::default(),
             tree: None,
-            tab: if start.tree { Tab::Tree } else { Tab::Overview },
+            items: {
+                let mut items = ItemsView::default();
+                if let Some(slot) = start.slot {
+                    items.selected = slot;
+                }
+                if let Some(text) = start.try_text {
+                    items.try_text = text;
+                    items.try_now = true;
+                }
+                items
+            },
+            tab: if start.tree {
+                Tab::Tree
+            } else if start.items {
+                Tab::Items
+            } else {
+                Tab::Overview
+            },
             start_hover: start.hover,
             start_take: start.take,
             busy: true,
@@ -149,12 +173,14 @@ impl App {
                         // Загружен другой билд: старое дерево больше не подходит, новое придёт следом.
                         Some(is_demo) => {
                             self.tree = None;
+                            self.items.reset();
                             if !is_demo {
                                 self.import_open = false;
                                 self.code.clear();
                             }
                         }
                         None => {
+                            self.items.invalidate();
                             if let Some(t) = &mut self.tree {
                                 t.set_state(&state);
                             }
@@ -176,6 +202,9 @@ impl App {
                         t.set_preview(id, preview);
                     }
                 }
+                Reply::Slots(slots) => self.items.set_slots(slots),
+                Reply::Item(detail) => self.items.set_detail(detail),
+                Reply::Trial(detail) => self.items.set_trial(detail),
                 Reply::Failed(e) => {
                     self.busy = false;
                     self.error = Some(e);
@@ -191,11 +220,15 @@ impl App {
             return;
         }
         // Для снимка дерева ждём и само дерево, и расчёт прибавки под мышью.
-        let tree_ready = self.tab != Tab::Tree || (!self.busy && self.tree.as_ref().is_some_and(|t| t.settled()));
+        let tree_ready = match self.tab {
+            Tab::Tree => !self.busy && self.tree.as_ref().is_some_and(|t| t.settled()),
+            Tab::Items => !self.busy && self.items.settled(),
+            Tab::Overview => true,
+        };
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
-        if shot.frames_ready == 5 && !shot.asked {
+        if shot.frames_ready == 45 && !shot.asked {
             shot.asked = true;
             let (path, done, wake) = (shot.path.clone(), shot.done.clone(), ctx.clone());
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
@@ -269,7 +302,9 @@ impl App {
                 None => {}
             }
             ui.add_space(26.0);
-            for (tab, title) in [(Tab::Overview, self.tr.t("tab.overview")), (Tab::Tree, self.tr.t("tab.tree"))] {
+            for (tab, title) in
+                [(Tab::Overview, self.tr.t("tab.overview")), (Tab::Tree, self.tr.t("tab.tree")), (Tab::Items, self.tr.t("tab.items"))]
+            {
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
                 if ui.add(egui::Button::new(text).frame(false)).clicked() {
                     self.tab = tab;
@@ -377,6 +412,23 @@ impl App {
                 None => {
                     ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));
                 }
+            }
+            return;
+        }
+        if self.tab == Tab::Items {
+            let wish = self.items.ui(ui, &self.tr);
+            if wish.slots {
+                self.worker.send(Cmd::Slots);
+            }
+            if let Some(slot) = wish.detail {
+                self.worker.send(Cmd::Item(slot));
+            }
+            if let Some((slot, text)) = wish.try_item {
+                self.worker.send(Cmd::TryItem(slot, text));
+            }
+            if let Some((slot, text)) = wish.equip {
+                self.busy = true;
+                self.worker.send(Cmd::Equip(slot, text));
             }
             return;
         }

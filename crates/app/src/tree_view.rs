@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{NodeKind, NodePreview, Tree, TreeState};
 
+use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::ui::{DIM, INK, MID, UP, WARN};
 use crate::worker::TreeBundle;
@@ -441,7 +442,7 @@ impl TreeView {
                                     (true, true) => "tip.remove_path",
                                 };
                                 ui.label(RichText::new(tr.f(key, &[("points", &tr.points(cost))])).color(DIM));
-                                let lines = changes(p, tr);
+                                let lines = changes(&p.changes, tr);
                                 if lines.is_empty() {
                                     ui.label(RichText::new(tr.t("tip.no_change")).color(DIM));
                                 }
@@ -457,43 +458,6 @@ impl TreeView {
             },
         );
     }
-}
-
-/// Строки вида «+37,9% урона в секунду». Второе значение говорит, к лучшему ли изменение.
-fn changes(p: &NodePreview, tr: &Tr) -> Vec<(String, bool)> {
-    // Показатель PoB, ключ подписи, показывать ли в процентах от прежнего значения, единица.
-    const SHOWN: &[(&str, &str, bool, &str)] = &[
-        ("CombinedDPS", "gain.dps", true, ""),
-        ("Speed", "gain.rate", true, ""),
-        ("CritChance", "gain.crit", false, "%"),
-        ("Life", "gain.life", true, ""),
-        ("EnergyShield", "gain.es", true, ""),
-        ("Mana", "gain.mana", true, ""),
-        ("Spirit", "gain.spirit", false, ""),
-        ("Armour", "gain.armour", true, ""),
-        ("Evasion", "gain.evasion", true, ""),
-        ("FireResist", "gain.res_fire", false, "%"),
-        ("ColdResist", "gain.res_cold", false, "%"),
-        ("LightningResist", "gain.res_lightning", false, "%"),
-        ("ChaosResist", "gain.res_chaos", false, "%"),
-        ("Str", "gain.str", false, ""),
-        ("Dex", "gain.dex", false, ""),
-        ("Int", "gain.int", false, ""),
-    ];
-    let mut out = Vec::new();
-    for (key, label, percent, unit) in SHOWN {
-        let Some(c) = p.changes.iter().find(|c| c.key == *key) else { continue };
-        let diff = c.after - c.before;
-        let sign = if diff > 0.0 { "+" } else { "" };
-        let label = tr.t(label);
-        let text = if *percent && c.before.abs() > 1e-9 {
-            format!("{sign}{}% {label}", tr.num(diff / c.before * 100.0, 1))
-        } else {
-            format!("{sign}{}{unit} {label}", tr.num(diff, if diff.fract().abs() < 1e-9 { 0 } else { 1 }))
-        };
-        out.push((text, diff > 0.0));
-    }
-    out
 }
 
 fn build_edges(tree: &Tree, nodes: &[Node], index: &HashMap<u32, usize>) -> Vec<Edge> {
@@ -529,29 +493,4 @@ fn build_edges(tree: &Tree, nodes: &[Node], index: &HashMap<u32, usize>) -> Vec<
         edges.push(Edge { a, b, points, min, max });
     }
     edges
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::i18n::Lang;
-    use exile_lens_engine::StatChange;
-
-    #[test]
-    fn changes_read_as_text() {
-        let c = |key: &str, before: f64, after: f64| StatChange { key: key.into(), before, after };
-        let p = NodePreview {
-            path: vec![1],
-            removing: false,
-            changes: vec![c("CombinedDPS", 100.0, 137.9), c("Int", 15.0, 25.0), c("FireResist", -60.0, -75.0), c("TotalDPS", 1.0, 2.0)],
-        };
-        let ru = changes(&p, &Tr::new(Lang::Ru));
-        assert_eq!(ru[0], ("+37,9% урона в секунду".to_string(), true));
-        assert_eq!(ru[1], ("−15% к сопротивлению огню".to_string(), false));
-        assert_eq!(ru[2], ("+10 интеллекта".to_string(), true));
-        assert_eq!(ru.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
-        let en = changes(&p, &Tr::new(Lang::En));
-        assert_eq!(en[0].0, "+37.9% damage per second");
-        assert_eq!(en[2].0, "+10 Intelligence");
-    }
 }

@@ -8,7 +8,9 @@
 //!   и `--take <номер узла>` (взять узел, как по клику);
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+mod gains;
 mod i18n;
+mod items_view;
 mod paths;
 mod tree_view;
 mod ui;
@@ -34,6 +36,15 @@ fn main() -> Result<()> {
                 start.screenshot = Some(std::path::absolute(PathBuf::from(path))?);
             }
             "--tree" => start.tree = true,
+            "--items" => start.items = true,
+            "--slot" => {
+                let Some(slot) = it.next() else { bail!("--slot needs a slot name, for example \"Ring 1\"") };
+                start.slot = Some(slot.clone());
+            }
+            "--try" => {
+                let Some(source) = it.next() else { bail!("--try needs an item text or a file with one") };
+                start.try_text = Some(read_code(source)?);
+            }
             "--lang" => {
                 let lang = it.next().and_then(|s| i18n::Lang::from_code(s));
                 let Some(lang) = lang else { bail!("--lang needs one of: {}", i18n::Lang::ALL.map(|l| l.code()).join(", ")) };
@@ -50,7 +61,7 @@ fn main() -> Result<()> {
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --items, --slot <name>, --try <item text or file>")
             }
             source => start.code = Some(read_code(source)?),
         }

@@ -87,7 +87,7 @@ pub struct NodePreview {
 }
 
 /// Пустой список dkjson записывает как `{}`, а не `[]`.
-fn list_or_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+pub(crate) fn list_or_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,

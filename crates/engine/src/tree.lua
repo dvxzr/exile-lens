@@ -106,6 +106,18 @@ end
 local KEYS = { "CombinedDPS", "TotalDPS", "AverageHit", "Speed", "CritChance", "Life", "EnergyShield", "Mana", "Spirit",
 	"Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int" }
 
+-- Какие итоги расчёта отличаются между двумя результатами.
+function lens.diff(before, after)
+	local changes = {}
+	for _, key in ipairs(KEYS) do
+		local a, b = before[key] or 0, after[key] or 0
+		if type(a) == "number" and type(b) == "number" and a ~= b then
+			changes[#changes + 1] = { key = key, before = a, after = b }
+		end
+	end
+	return changes
+end
+
 -- Что изменится, если взять узел вместе с путём до него или убрать вместе с зависимыми.
 function lens.preview(id)
 	local spec = build.spec
@@ -121,12 +133,7 @@ function lens.preview(id)
 	if #ids > 0 and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 		local calcFunc, base = build.calcsTab:GetMiscCalculator(build)
 		local out = calcFunc(node.alloc and { removeNodes = set } or { addNodes = set })
-		for _, key in ipairs(KEYS) do
-			local a, b = base[key] or 0, out[key] or 0
-			if type(a) == "number" and type(b) == "number" and a ~= b then
-				changes[#changes + 1] = { key = key, before = a, after = b }
-			end
-		end
+		changes = lens.diff(base, out)
 	end
 	return json.encode({ path = ids, removing = node.alloc and true or false, changes = changes })
 end
