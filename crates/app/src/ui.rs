@@ -120,13 +120,28 @@ pub enum Tab {
 }
 
 pub fn run(start: Start) -> Result<()> {
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Exile Lens")
             .with_inner_size([1280.0, start.height.unwrap_or(800.0)])
             .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
     };
+    // В Windows окно рисуется через DirectX 12 и отдаётся системе как обычное окно рабочего стола.
+    // Иначе на мониторах с переменной частотой (G-Sync, FreeSync) драйвер подстраивает частоту
+    // экрана под наше окно, а оно перерисовывается редко и неровно: экран вокруг начинает мерцать.
+    // Переменная WGPU_BACKEND по-прежнему позволяет выбрать другой способ.
+    #[cfg(windows)]
+    {
+        use eframe::{egui_wgpu, wgpu};
+        let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+        if wgpu::Backends::from_env().is_none() {
+            setup.instance_descriptor.backends = wgpu::Backends::DX12;
+            setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        }
+        options.wgpu_options.wgpu_setup = egui_wgpu::WgpuSetup::CreateNew(setup);
+    }
     eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
         .map_err(|e| anyhow!("the window did not open: {e}"))
 }
@@ -683,7 +698,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
-        self.art.poll(&ctx);
+        self.art.poll();
         if self.build.is_some() && !self.busy && self.overview.wants_load() {
             self.worker.send(Cmd::Overview);
         }
