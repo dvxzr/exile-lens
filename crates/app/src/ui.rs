@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, 
 use exile_lens_engine::Summary;
 
 use crate::art::Art;
+use crate::character_view::CharacterView;
 use crate::compare_view::CompareView;
 use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
@@ -65,6 +66,10 @@ pub struct Start {
     pub builds_dir: Option<PathBuf>,
     /// Открыть окно «Мои билды».
     pub builds: bool,
+    /// Открыть окно персонажа: `true` для нового билда.
+    pub character: Option<bool>,
+    /// Начать новый билд: класс, восхождение, уровень.
+    pub new_build: Option<(u32, u32, u32)>,
     /// После первого изменения попросить открыть пример: проверка вопроса о несохранённом билде.
     pub replace_demo: bool,
     /// Сохранить билд под этим именем, тем же путём, что и кнопка.
@@ -155,6 +160,8 @@ fn setup(ctx: &egui::Context) {
 /// Действие, после которого открытый билд пропадает.
 enum Replace {
     Code(String),
+    /// Новый пустой билд: класс, восхождение, уровень.
+    New(u32, u32, u32),
     Demo,
     Saved(String),
     Quit,
@@ -186,6 +193,9 @@ struct App {
     search: SearchView,
     share: ShareView,
     skills: SkillsView,
+    character: CharacterView,
+    start_character: Option<bool>,
+    start_new_build: Option<(u32, u32, u32)>,
     start_skill_group: Option<u32>,
     /// Свои билды на диске. Нет при снимке окна без отдельной папки: проверка не трогает билды пользователя.
     library: Option<Library>,
@@ -211,6 +221,10 @@ struct App {
     start_save_as: Option<String>,
     header_key: Option<(i32, Lang)>,
     hide_brand: bool,
+    /// Места всё равно мало: кнопка открытия кода стоит с короткой подписью.
+    short_import: bool,
+    /// И этого мало: имя билда и строка класса обрезаются.
+    narrow_name: bool,
     notes: NotesView,
     start_notes: Option<Option<String>>,
     start_share: Option<bool>,
@@ -317,6 +331,9 @@ impl App {
             search: SearchView::default(),
             share: ShareView::default(),
             skills: SkillsView::default(),
+            character: CharacterView::default(),
+            start_character: start.character,
+            start_new_build: start.new_build,
             start_skill_group: start.skills.filter(|g| *g > 0),
             library,
             lib_view: LibraryView::default(),
@@ -334,6 +351,8 @@ impl App {
             start_save_as: start.save_as,
             header_key: None,
             hide_brand: false,
+            short_import: false,
+            narrow_name: false,
             notes: NotesView::default(),
             start_notes: start.notes,
             start_share: start.share.then_some(start.share_save),
@@ -417,6 +436,11 @@ impl App {
                         Some(None) => self.open_notes(),
                         None => {}
                     }
+                    if let Some((class, ascendancy, level)) = self.start_new_build.take() {
+                        self.replace(ctx, Replace::New(class, ascendancy, level));
+                    } else if let Some(creating) = self.start_character.take() {
+                        self.character.show(creating);
+                    }
                     if let Some(group) = self.start_skill_group.take() {
                         self.skills.select(group);
                     }
@@ -473,6 +497,7 @@ impl App {
                         summary.notes = text;
                     }
                 }
+                Reply::Classes(data) => self.character.set(*data),
                 Reply::Skills(data) => self.skills.set(*data),
                 Reply::SupportOptions(group, options) => self.skills.set_options(group, options),
                 Reply::ActiveSkills(names) => self.skills.set_names(names),
@@ -585,7 +610,10 @@ impl App {
             && self.share.settled()
             && self.start_notes.is_none()
             && self.save_pending.is_none()
-            && !self.start_replace_demo;
+            && !self.start_replace_demo
+            && self.start_new_build.is_none()
+            && self.start_character.is_none()
+            && self.character.settled();
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -655,6 +683,17 @@ impl eframe::App for App {
         self.search_window(&ctx);
         self.share_window(&ctx);
         self.library_window(&ctx);
+        let wish = self.character.ui(&ctx, &self.tr, self.busy);
+        if wish.load {
+            self.worker.send(Cmd::Classes);
+        }
+        if let Some((class, ascendancy, level)) = wish.create {
+            self.replace(&ctx, Replace::New(class, ascendancy, level));
+        }
+        if let Some((ascendancy, level)) = wish.apply {
+            self.busy = true;
+            self.worker.send(Cmd::SetCharacter(ascendancy, level));
+        }
         if let Some(text) = self.notes.ui(&ctx, &self.tr, self.viewing.is_some()) {
             self.worker.send(Cmd::SetNotes(text));
         }
@@ -784,6 +823,10 @@ impl App {
             Replace::Demo => {
                 self.next_saved = Some(None);
                 Cmd::Demo
+            }
+            Replace::New(class, ascendancy, level) => {
+                self.next_saved = Some(None);
+                Cmd::NewCharacter(class, ascendancy, level)
             }
             Replace::Saved(id) => {
                 let Some(build) = self.library.as_ref().and_then(|l| l.get(&id)) else { return };
@@ -979,6 +1022,8 @@ impl App {
             Hit::Share => self.share.show(),
             Hit::Notes => self.open_notes(),
             Hit::Library => self.open_library(),
+            Hit::NewBuild => self.character.show(true),
+            Hit::Character => self.character.show(false),
             Hit::Undo | Hit::Redo => {
                 self.busy = true;
                 self.worker.send(if hit == Hit::Undo { Cmd::Undo } else { Cmd::Redo });
@@ -1047,6 +1092,8 @@ impl App {
         if self.header_key != Some(key) {
             self.header_key = Some(key);
             self.hide_brand = false;
+            self.short_import = false;
+            self.narrow_name = false;
         }
         let mut open_library = false;
         let mut tabs_end = 0.0_f32;
@@ -1058,18 +1105,17 @@ impl App {
             }
             match &self.build {
                 Some((s, demo)) => {
-                    let name = if *demo {
-                        self.tr.t("app.example")
-                    } else if s.name.is_empty() {
-                        self.tr.t("app.from_code")
-                    } else {
-                        &s.name
-                    };
+                    let (name, _) = build_title(&self.tr, s, *demo);
+                    let name = name.as_str();
                     let unsaved = !*demo && self.saved_id.is_none() && self.viewing.is_none() && self.library.is_some();
+                    let narrow = self.narrow_name;
                     let block = ui.vertical(|ui| {
+                        if narrow {
+                            ui.set_max_width(170.0);
+                        }
                         ui.add_space(12.0);
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(name).variation("wght", 500.0));
+                        ui.add(egui::Label::new(RichText::new(name).variation("wght", 500.0)).truncate());
                         let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
                             self.tr.name(&s.class).to_owned()
                         } else {
@@ -1078,7 +1124,7 @@ impl App {
                         let line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.label(RichText::new(line).size(13.0).color(DIM));
+                            ui.add(egui::Label::new(RichText::new(line).size(13.0).color(DIM)).truncate());
                             if unsaved {
                                 ui.label(RichText::new(self.tr.t("lib.unsaved")).size(13.0).color(WARN));
                             }
@@ -1131,8 +1177,9 @@ impl App {
                     self.tr = Tr::new(chosen);
                     save_lang(chosen);
                 }
-                let label = self.tr.t(if self.import_open { "import.close" } else { "import.open" });
-                if ui.button(label).clicked() {
+                let open_label = if self.short_import { "import.short" } else { "import.open" };
+                let label = self.tr.t(if self.import_open { "import.close" } else { open_label });
+                if ui.button(label).on_hover_text(self.tr.t("import.open")).clicked() {
                     self.import_open = !self.import_open;
                 }
                 // Шаг назад и шаг вперёд стоят значками: надписи в длинных языках не помещаются в шапку.
@@ -1182,7 +1229,14 @@ impl App {
             self.open_library();
         }
         // Вкладки доехали до кнопок справа: в следующем кадре шапка рисуется без названия программы.
-        if !self.hide_brand && tabs_end + 10.0 > controls_start {
+        if tabs_end + 10.0 > controls_start && !self.narrow_name {
+            // Сначала уходит название программы, потом укорачивается подпись кнопки, потом обрезается имя билда.
+            if self.short_import {
+                self.narrow_name = true;
+            }
+            if self.hide_brand {
+                self.short_import = true;
+            }
             self.hide_brand = true;
             ui.ctx().request_repaint();
         }
@@ -1419,19 +1473,7 @@ impl App {
         }
         if self.tab == Tab::Overview {
             let Some((s, demo)) = &self.build else { return };
-            let name = if *demo {
-                self.tr.t("app.example").to_owned()
-            } else if s.name.is_empty() {
-                self.tr.t("app.from_code").to_owned()
-            } else {
-                s.name.clone()
-            };
-            let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
-                self.tr.name(&s.class).to_owned()
-            } else {
-                format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
-            };
-            let class_line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
+            let (name, class_line) = build_title(&self.tr, s, *demo);
             let wish = self.overview.ui(ui, &self.tr, &mut self.art, &name, &class_line, self.busy);
             match wish.go {
                 Some(Go::Slot(slot)) => {
@@ -1450,6 +1492,7 @@ impl App {
                     self.busy = true;
                     self.worker.send(Cmd::Toggle(id));
                 }
+                Some(Go::Character) => self.character.show(false),
                 None => {}
             }
             return;
@@ -1506,6 +1549,9 @@ impl App {
                 if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
                     self.view(self.code.clone());
                 }
+                if ui.button(self.tr.t("char.new")).clicked() && !self.busy {
+                    self.character.show(true);
+                }
                 if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
                     let ctx = ui.ctx().clone();
                     self.replace(&ctx, Replace::Demo);
@@ -1521,6 +1567,8 @@ fn build_title(tr: &Tr, s: &Summary, demo: bool) -> (String, String) {
         tr.t("app.example")
     } else if s.name.is_empty() {
         tr.t("app.from_code")
+    } else if s.name == exile_lens_engine::NEW_BUILD_NAME {
+        tr.t("char.new")
     } else {
         &s.name
     };

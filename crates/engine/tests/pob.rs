@@ -363,6 +363,51 @@ fn spark_build_survives_export_and_import() {
     assert!(!engine.remove_group(9).unwrap());
     engine.load_demo().unwrap();
 
+    // Персонаж: классы игры, смена уровня и восхождения, новый пустой билд.
+    let classes = engine.classes().unwrap();
+    let sorceress = classes.classes.iter().find(|c| c.name == "Sorceress").unwrap();
+    assert!(classes.classes.len() >= 6 && classes.class_id == sorceress.id && classes.ascend_id == 0 && classes.level == 90);
+    let stormweaver = sorceress.ascendancies.iter().find(|a| a.name == "Stormweaver").unwrap().id;
+    assert!(!engine.set_character(0, 90).unwrap(), "без изменений ничего не происходит");
+    let demo_before = engine.summary().unwrap();
+    assert!(engine.set_character(stormweaver, 95).unwrap());
+    let s = engine.summary().unwrap();
+    assert!(s.ascendancy == "Stormweaver" && s.level == 95 && s.main_skill == "Spark");
+    assert_eq!(engine.tree_state().unwrap().ascendancy.as_deref(), Some("Stormweaver"));
+    assert!(s.stat("Life") > demo_before.stat("Life"), "выше уровень, больше здоровья");
+    // Выбор переживает код билда и снимается обратно.
+    let code = engine.export_code().unwrap();
+    engine.load_code(&code).unwrap();
+    let s = engine.summary().unwrap();
+    assert!(s.ascendancy == "Stormweaver" && s.level == 95);
+    assert!(engine.set_character(0, 90).unwrap());
+    assert_eq!(engine.summary().unwrap().stats, demo_before.stats, "вернули уровень и восхождение, числа прежние");
+    assert!(engine.set_character(0, 500).unwrap());
+    assert_eq!(engine.summary().unwrap().level, 100, "уровень не выходит за 100");
+    // Новый билд другого класса пуст: ни вещей, ни умений, только стартовый узел.
+    let monk = classes.classes.iter().find(|c| c.name == "Monk").unwrap();
+    let invoker = monk.ascendancies.iter().find(|a| a.name == "Invoker").unwrap().id;
+    engine.new_character(monk.id, invoker, 70).unwrap();
+    let s = engine.summary().unwrap();
+    // Без камней основным умением остаётся обычный удар, который есть у любого персонажа.
+    println!("умение пустого билда: {:?}", s.main_skill);
+    assert!(
+        s.class == "Monk" && s.ascendancy == "Invoker" && s.level == 70 && s.main_skill != "Spark",
+        "{} {} {}",
+        s.class,
+        s.ascendancy,
+        s.level
+    );
+    assert!(engine.slots().unwrap().iter().all(|slot| slot.item.is_none()));
+    assert!(engine.skills(None).unwrap().groups.is_empty());
+    assert!(engine.tree_state().unwrap().used == 0 && s.stat("Life") > 0.0);
+    // Пустой билд можно развивать: узел берётся, умение добавляется и считается.
+    assert!(engine.overview().is_ok() && engine.suggestions().is_ok() && engine.damage().is_ok());
+    let group = engine.add_skill("Falling Thunder").unwrap().unwrap();
+    assert!(engine.skills(Some(group)).unwrap().groups[0].name == "Falling Thunder");
+    assert!(engine.new_character(999, 0, 1).is_err());
+    engine.load_demo().unwrap();
+
     // Имя билда: задаётся отдельно от кода и возвращается при загрузке с именем.
     engine.set_name("Искра, щит").unwrap();
     assert_eq!(engine.summary().unwrap().name, "Искра, щит");

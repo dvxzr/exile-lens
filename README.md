@@ -8,6 +8,8 @@ An open-source alternative to Path of Building: faster and easier to read.
 
 - The Path of Building 2 engine runs inside the app, so the numbers match the original.
 - Import and export of PoB2 build codes.
+- A build from scratch: pick a class, an ascendancy and a level and start with an empty character.
+  Level and ascendancy of an open build can be changed from the overview.
 - My builds: a build saved under a name is written to disk after every change and opens again
   the next time you start the app. The list opens with a click on the build name in the header;
   builds can be renamed and deleted. A build that is not saved is marked in the header.
@@ -131,6 +133,7 @@ and after `cargo clean`.
 | `--share`, `--share-save` | for a screenshot: open the share window, save the build card (folder from `EXILE_LENS_SHARE_DIR`, by default Pictures) |
 | `--notes`, `--notes-text <text>` | for a screenshot: open the notes, write this text into the build first |
 | `--replace-demo` | for checks: after the first change ask to open the example, which brings up the unsaved-changes question |
+| `--new-build <class:ascendancy:level>`, `--new-build-window`, `--character` | for checks: start an empty build by numbers (for example `10:2:70`), open the new build window, open the character window |
 | `--builds-dir <folder>`, `--builds`, `--save-as <name>` | for checks: keep saved builds in this folder, open My builds, save the build under a name |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |

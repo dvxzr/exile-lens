@@ -9,6 +9,7 @@
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
 mod art;
+mod character_view;
 mod compare_view;
 mod config_view;
 mod craft_view;
@@ -99,6 +100,16 @@ fn main() -> Result<()> {
                 start.builds_dir = Some(std::path::absolute(PathBuf::from(dir))?);
             }
             "--builds" => start.builds = true,
+            "--character" => start.character = Some(false),
+            "--new-build-window" => start.character = Some(true),
+            "--new-build" => {
+                // Класс, восхождение и уровень номерами через двоеточие, например 10:2:70.
+                let parts: Vec<u32> = it.next().map(|v| v.split(':').filter_map(|p| p.parse().ok()).collect()).unwrap_or_default();
+                let [class, ascendancy, level] = parts[..] else {
+                    bail!("--new-build needs class:ascendancy:level as numbers, for example 10:2:70")
+                };
+                start.new_build = Some((class, ascendancy, level));
+            }
             "--replace-demo" => start.replace_demo = true,
             "--save-as" => {
                 let Some(name) = it.next() else { bail!("--save-as needs a name for the build") };

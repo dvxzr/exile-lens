@@ -28,6 +28,8 @@ pub enum Go {
     Equip(String, String),
     /// Взять предложенный узел дерева.
     Node(u32),
+    /// Открыть окно персонажа: уровень и восхождение.
+    Character,
 }
 
 #[derive(Default)]
@@ -151,7 +153,9 @@ impl OverviewView {
                 });
             });
         egui::ScrollArea::vertical().id_salt("ov-main").auto_shrink([false, false]).show(ui, |ui| {
-            hero(ui, self.art.as_ref(), name, class_line);
+            if hero(ui, tr, self.art.as_ref(), name, class_line) {
+                wish.go = Some(Go::Character);
+            }
             ui.add_space(18.0);
             ui.columns(2, |cols| {
                 let mut drops: Vec<(String, f64)> = Vec::new();
@@ -187,7 +191,7 @@ impl OverviewView {
 }
 
 /// Картина класса с названием билда поверх. Без картины остаётся тёмная плашка.
-fn hero(ui: &mut egui::Ui, art: Option<&egui::TextureHandle>, name: &str, class_line: &str) {
+fn hero(ui: &mut egui::Ui, tr: &Tr, art: Option<&egui::TextureHandle>, name: &str, class_line: &str) -> bool {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 240.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, 10.0, TILE);
     if let Some(art) = art {
@@ -212,7 +216,14 @@ fn hero(ui: &mut egui::Ui, art: Option<&egui::TextureHandle>, name: &str, class_
     ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let text = egui::pos2(rect.left() + 22.0, rect.bottom() - 54.0);
     ui.painter().text(text, egui::Align2::LEFT_TOP, name, egui::FontId::new(24.0, display()), INK);
-    ui.painter().text(text + Vec2::new(0.0, 30.0), egui::Align2::LEFT_TOP, class_line, egui::FontId::proportional(13.5), MID);
+    let line = ui.painter().text(text + Vec2::new(0.0, 30.0), egui::Align2::LEFT_TOP, class_line, egui::FontId::proportional(13.5), MID);
+    // Рядом с классом и уровнем кнопка, которая их меняет.
+    let at = Rect::from_min_size(egui::pos2(line.right() + 10.0, line.top() - 5.0), Vec2::new(120.0, 26.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    child
+        .add(egui::Button::new(RichText::new(tr.t("char.change")).size(13.0).color(INK)).frame(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 /// Список с полосками: название, процент и доля от самого большого.
@@ -407,7 +418,9 @@ fn suggest_row(
 
 /// Что усилит умение: уникальные вещи и узлы дерева с кнопкой, которая сразу применяет замену.
 fn suggest(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, found: Option<&Suggestions>, skill: &str, busy: bool, wish: &mut Wish) {
-    ui.label(RichText::new(tr.f("ov.suggest", &[("skill", skill)])).size(17.0).color(INK).variation("wght", 500.0));
+    // У билда без камней умение безымянное: заголовок обходится без названия.
+    let title = if skill.is_empty() { tr.t("ov.suggest_plain").to_owned() } else { tr.f("ov.suggest", &[("skill", skill)]) };
+    ui.label(RichText::new(title).size(17.0).color(INK).variation("wght", 500.0));
     ui.add_space(4.0);
     let Some(found) = found else {
         ui.label(RichText::new(tr.t("ov.suggest_wait")).color(DIM));

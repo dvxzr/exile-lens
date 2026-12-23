@@ -15,6 +15,7 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use mlua::{Lua, Table};
 
+mod character;
 mod compare;
 mod config;
 mod craft;
@@ -27,6 +28,7 @@ mod skills;
 mod suggest;
 mod tree;
 
+pub use character::{Ascendancy, ClassInfo, Classes};
 pub use compare::{BuildSide, Comparison, PathStep, SideGem, SideGroup, SideItem};
 pub use config::{ConfigChoice, ConfigOption, ConfigOptions};
 pub use craft::{CraftBase, CraftFamily, CraftPick, CraftTier, Crafted};
@@ -69,7 +71,11 @@ const CRAFT: &str = include_str!("craft.lua");
 const OVERVIEW: &str = include_str!("overview.lua");
 const SUGGEST: &str = include_str!("suggest.lua");
 const SKILLS: &str = include_str!("skills.lua");
+const CHARACTER: &str = include_str!("character.lua");
 const DEMO_ITEMS: &str = include_str!("demo_items.txt");
+
+/// Имя, которое движок даёт только что созданному билду. Окно показывает вместо него перевод.
+pub const NEW_BUILD_NAME: &str = "New build";
 
 /// Короткая сводка по загруженному билду.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -139,6 +145,7 @@ impl Engine {
         lx(lua.load(OVERVIEW).set_name("=exile-lens/overview.lua").exec())?;
         lx(lua.load(SUGGEST).set_name("=exile-lens/suggest.lua").exec())?;
         lx(lua.load(SKILLS).set_name("=exile-lens/skills.lua").exec())?;
+        lx(lua.load(CHARACTER).set_name("=exile-lens/character.lua").exec())?;
         Ok(Engine { lua })
     }
 

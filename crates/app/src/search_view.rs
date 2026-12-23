@@ -19,6 +19,8 @@ pub enum Hit {
     Share,
     Notes,
     Library,
+    NewBuild,
+    Character,
     Undo,
     Redo,
     /// Открыть вещь в этом слоте.
@@ -137,6 +139,8 @@ impl SearchView {
             (true, "share.title", Hit::Share),
             (true, "notes.title", Hit::Notes),
             (true, "lib.title", Hit::Library),
+            (true, "char.new", Hit::NewBuild),
+            (true, "char.edit", Hit::Character),
             (src.undo, "undo.do", Hit::Undo),
             (src.redo, "redo.do", Hit::Redo),
         ];

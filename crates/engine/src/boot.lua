@@ -53,7 +53,7 @@ build = __mainObject__.main.modes["BUILD"]
 
 function newBuild()
 	if GlobalCache and GlobalCache.cachedData then wipeGlobalCache() end
-	__mainObject__.main:SetMode("BUILD", false, "Новый билд")
+	__mainObject__.main:SetMode("BUILD", false, "New build")
 	runCallback("OnFrame")
 end
 function loadBuildFromXML(xmlText, name)

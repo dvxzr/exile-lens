@@ -306,7 +306,8 @@ impl TreeView {
         let mut min = Vec2::splat(f32::MAX);
         let mut max = Vec2::splat(f32::MIN);
         let mut count = 0;
-        for n in self.nodes.iter().filter(|n| self.visible(n) && (all || self.mark(n.id).is_some())) {
+        // Узлы восхождения стоят в стороне от дерева: вид на билд наводится без них.
+        for n in self.nodes.iter().filter(|n| self.visible(n) && (all || (self.mark(n.id).is_some() && n.ascendancy.is_none()))) {
             min = min.min(n.pos);
             max = max.max(n.pos);
             count += 1;
