@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
     build_icon_sheets, class_art, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown, Engine, IconRef,
-    IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Summary, Tree, TreeState,
+    IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -39,6 +39,8 @@ pub enum Cmd {
     Overview,
     /// Сделать умение основным.
     MainSkill(u32),
+    /// Подобрать, что усилит основное умение.
+    Suggest,
     /// Базы вещей для слота.
     CraftBases(String),
     /// Собрать вещь: слот, база и выбранные свойства.
@@ -82,6 +84,7 @@ pub enum Reply {
     },
     /// Картина класса: ширина, высота и точки RGBA. Приходит, когда класс сменился.
     Art(u32, u32, Vec<u8>),
+    Suggestions(Box<Suggestions>),
     CraftBases(String, Vec<CraftBase>),
     Crafted {
         slot: String,
@@ -253,6 +256,7 @@ impl Worker {
                             }
                             Err(e) => send(fail(e)),
                         },
+                        Cmd::Suggest => send(engine.suggestions().map_or_else(&fail, |s| Reply::Suggestions(Box::new(s)))),
                         Cmd::MainSkill(index) => send(match engine.set_main_skill(index) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),

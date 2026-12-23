@@ -33,6 +33,8 @@ pub const UP: Color32 = Color32::from_rgb(0x86, 0xe0, 0xae);
 #[derive(Default)]
 pub struct Start {
     pub screenshot: Option<PathBuf>,
+    /// Высота окна на этот запуск: длинный экран целиком на одном снимке.
+    pub height: Option<f32>,
     pub code: Option<String>,
     pub tree: bool,
     pub hover: Option<u32>,
@@ -76,7 +78,7 @@ pub fn run(start: Start) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Exile Lens")
-            .with_inner_size([1280.0, 800.0])
+            .with_inner_size([1280.0, start.height.unwrap_or(800.0)])
             .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
     };
@@ -282,6 +284,7 @@ impl App {
                     self.overview.set(OverviewData { overview: *overview, damage: *damage, slots }, art_coming)
                 }
                 Reply::Art(w, h, rgba) => self.overview.set_art(ctx, w, h, &rgba),
+                Reply::Suggestions(found) => self.overview.set_suggestions(*found),
                 Reply::Config(data) => {
                     self.config.set(*data);
                     if let Some(var) = self.start_switch.take() {
@@ -372,6 +375,9 @@ impl eframe::App for App {
         self.art.poll(&ctx);
         if self.build.is_some() && !self.busy && self.overview.wants_load() {
             self.worker.send(Cmd::Overview);
+        }
+        if self.tab == Tab::Overview && !self.busy && self.overview.wants_suggestions() {
+            self.worker.send(Cmd::Suggest);
         }
         self.screenshot(&ctx);
 
@@ -736,6 +742,14 @@ impl App {
                 Some(Go::MainSkill(index)) => {
                     self.busy = true;
                     self.worker.send(Cmd::MainSkill(index));
+                }
+                Some(Go::Equip(slot, raw)) => {
+                    self.busy = true;
+                    self.worker.send(Cmd::Equip(slot, raw));
+                }
+                Some(Go::Node(id)) => {
+                    self.busy = true;
+                    self.worker.send(Cmd::Toggle(id));
                 }
                 None => {}
             }

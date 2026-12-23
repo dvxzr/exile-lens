@@ -62,6 +62,24 @@ fn spark_build_survives_export_and_import() {
     assert!(!engine.set_main_skill(99).unwrap());
     engine.load_demo().unwrap();
 
+    // Что усилит умение: обещанное сбывается и для уникальной вещи, и для узла дерева.
+    let before_sug = engine.summary().unwrap();
+    let sug = engine.suggestions().unwrap();
+    assert_eq!(engine.summary().unwrap(), before_sug, "подбор не меняет билд");
+    assert!(!sug.items.is_empty() && !sug.nodes.is_empty(), "вещей {}, узлов {}", sug.items.len(), sug.nodes.len());
+    let dps_of = |list: &[exile_lens_engine::StatChange]| list.iter().find(|c| c.key == "CombinedDPS").map(|c| c.after).unwrap();
+    assert!(sug.items.windows(2).all(|w| dps_of(&w[0].changes) >= dps_of(&w[1].changes)), "вещи идут от самой выгодной");
+    let best = &sug.items[0];
+    assert_eq!(best.rarity, "UNIQUE");
+    assert!(engine.equip_item(&best.slot, &best.raw).unwrap());
+    let got_dps = engine.summary().unwrap().stat("CombinedDPS");
+    assert!((got_dps / dps_of(&best.changes) - 1.0).abs() < 1e-6, "{}: обещано {}, стало {got_dps}", best.name, dps_of(&best.changes));
+    engine.load_demo().unwrap();
+    let node = &sug.nodes[0];
+    assert!(engine.toggle_node(node.id).unwrap());
+    assert!((engine.summary().unwrap().stat("CombinedDPS") / dps_of(&node.changes) - 1.0).abs() < 1e-6);
+    engine.load_demo().unwrap();
+
     // Сборка вещи: базы для слота, свойства с уровнями, обещанная прибавка сбывается.
     use exile_lens_engine::CraftPick;
     let bases = engine.craft_bases("Weapon 1").unwrap();

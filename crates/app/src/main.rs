@@ -42,6 +42,12 @@ fn main() -> Result<()> {
                 // Движок меняет текущую папку, поэтому путь делаем полным заранее.
                 start.screenshot = Some(std::path::absolute(PathBuf::from(path))?);
             }
+            "--height" => {
+                let Some(height) = it.next().and_then(|h| h.parse::<f32>().ok()) else {
+                    bail!("--height needs a number of pixels, for example 1400")
+                };
+                start.height = Some(height.clamp(600.0, 4000.0));
+            }
             "--tree" => start.tree = true,
             "--items" => start.items = true,
             "--craft" => {

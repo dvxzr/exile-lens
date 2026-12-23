@@ -1,13 +1,13 @@
 //! Обзор билда: картина класса, что держит урон и что его поднимет, снаряжение и умения.
 
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
-use exile_lens_engine::{DamageBreakdown, Overview, SlotInfo, StatChange};
+use exile_lens_engine::{DamageBreakdown, Overview, SlotInfo, StatChange, Suggestions};
 
 use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
-use crate::ui::{display, BG, DIM, FIELD, INK, LINE, MID, UP};
+use crate::ui::{display, BG, DIM, FIELD, INK, LINE, MID, UP, WARN};
 
 const TILE: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
@@ -24,6 +24,10 @@ pub struct OverviewData {
 pub enum Go {
     Slot(String),
     MainSkill(u32),
+    /// Надеть предложенную вещь: слот и её текст.
+    Equip(String, String),
+    /// Взять предложенный узел дерева.
+    Node(u32),
 }
 
 #[derive(Default)]
@@ -39,6 +43,8 @@ pub struct OverviewView {
     fresh: bool,
     /// Картина класса уже в пути от движка.
     art_coming: bool,
+    suggestions: Option<Suggestions>,
+    suggest_asked: bool,
 }
 
 /// Цвет вида урона, один и тот же во всей программе.
@@ -72,6 +78,8 @@ impl OverviewView {
     pub fn invalidate(&mut self) {
         self.asked = false;
         self.fresh = false;
+        self.suggest_asked = false;
+        self.suggestions = None;
     }
 
     pub fn reset(&mut self) {
@@ -96,12 +104,25 @@ impl OverviewView {
         self.art.as_ref()
     }
 
+    pub fn set_suggestions(&mut self, s: Suggestions) {
+        self.suggestions = Some(s);
+    }
+
+    /// Нужно ли попросить движок подобрать замены. Подбор идёт после обзора, чтобы числа появились сразу.
+    pub fn wants_suggestions(&mut self) -> bool {
+        let ask = self.fresh && !self.suggest_asked;
+        if ask {
+            self.suggest_asked = true;
+        }
+        ask
+    }
+
     pub fn data(&self) -> Option<&OverviewData> {
         self.data.as_ref()
     }
 
     pub fn settled(&self) -> bool {
-        self.asked && self.fresh && !self.art_coming
+        self.asked && self.fresh && !self.art_coming && self.suggestions.is_some()
     }
 
     /// Нужно ли запросить обзор у движка. Левая колонка показывает его данные на всех вкладках.
@@ -157,6 +178,8 @@ impl OverviewView {
                 raises.sort_by(|a, b| b.1.total_cmp(&a.1));
                 bars(&mut cols[1], tr, tr.t("ov.raises"), &raises, "+", UP);
             });
+            ui.add_space(26.0);
+            suggest(ui, tr, art, self.suggestions.as_ref(), tr.name(&data.damage.skill), busy, &mut wish);
             ui.add_space(20.0);
         });
         wish
@@ -308,4 +331,100 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, w
             wish.go = Some(Go::MainSkill(s.index));
         }
     }
+}
+
+/// Одна строка предложения: картинка, название, прирост и кнопка. Возвращает, нажата ли кнопка.
+#[allow(clippy::too_many_arguments)]
+fn suggest_row(
+    ui: &mut egui::Ui,
+    tr: &Tr,
+    art: &mut Art,
+    base: Option<&str>,
+    title: RichText,
+    sub: &str,
+    list: &[StatChange],
+    button: &str,
+    busy: bool,
+) -> bool {
+    let mut clicked = false;
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        match base {
+            Some(base) => art.item(ui, base, Vec2::new(36.0, 44.0)),
+            None => {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(36.0, 44.0), egui::Sense::hover());
+                ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.5, MID));
+                ui.painter().circle_filled(rect.center(), 3.5, MID);
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            clicked = ui.add_enabled(!busy, egui::Button::new(button)).clicked();
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_space(3.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(title.size(15.0));
+                    ui.add(egui::Label::new(RichText::new(sub).size(13.0).color(DIM)).truncate());
+                });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let gains = changes(list, tr);
+                    if let Some((text, good)) = gains.first() {
+                        ui.label(RichText::new(text).size(13.0).color(if *good { UP } else { WARN }));
+                    }
+                    // Цена замены видна сразу: первая же потеря стоит рядом с приростом.
+                    if let Some((text, _)) = gains.iter().skip(1).find(|g| !g.1) {
+                        ui.add(egui::Label::new(RichText::new(text).size(13.0).color(WARN)).truncate());
+                    }
+                });
+            });
+        });
+    });
+    ui.add_space(6.0);
+    let line = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover()).0;
+    ui.painter().rect_filled(line, 0.0, LINE);
+    clicked
+}
+
+/// Что усилит умение: уникальные вещи и узлы дерева с кнопкой, которая сразу применяет замену.
+fn suggest(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, found: Option<&Suggestions>, skill: &str, busy: bool, wish: &mut Wish) {
+    ui.label(RichText::new(tr.f("ov.suggest", &[("skill", skill)])).size(17.0).color(INK).variation("wght", 500.0));
+    ui.add_space(4.0);
+    let Some(found) = found else {
+        ui.label(RichText::new(tr.t("ov.suggest_wait")).color(DIM));
+        return;
+    };
+    if found.items.is_empty() && found.nodes.is_empty() {
+        ui.label(RichText::new(tr.t("ov.suggest_none")).color(DIM));
+        return;
+    }
+    if !found.items.is_empty() {
+        ui.add_space(6.0);
+        ui.label(RichText::new(tr.t("ov.suggest_items")).size(13.0).color(DIM));
+        for item in found.items.iter().take(5) {
+            let title = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
+            let slot = tr.t(slot_key(&item.slot));
+            let sub = match &item.replaces {
+                Some(name) => format!("{slot}, {}", tr.f("ov.instead", &[("name", tr.name(name))])),
+                None => slot.to_owned(),
+            };
+            if suggest_row(ui, tr, art, Some(&item.base), title, &sub, &item.changes, tr.t("items.equip"), busy) {
+                wish.go = Some(Go::Equip(item.slot.clone(), item.raw.clone()));
+            }
+        }
+    }
+    if !found.nodes.is_empty() {
+        ui.add_space(16.0);
+        ui.label(RichText::new(tr.t("ov.suggest_nodes")).size(13.0).color(DIM));
+        for node in found.nodes.iter().take(4) {
+            let title = RichText::new(tr.node(node.id, &node.name)).color(INK).variation("wght", 500.0);
+            let sub = tr.points(node.points as usize);
+            if suggest_row(ui, tr, art, None, title, &sub, &node.changes, tr.t("cmp.take"), busy) {
+                wish.go = Some(Go::Node(node.id));
+            }
+        }
+    }
+    ui.add_space(10.0);
+    ui.label(RichText::new(tr.t("ov.suggest_note")).size(13.0).color(DIM));
 }
