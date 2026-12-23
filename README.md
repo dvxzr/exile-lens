@@ -1,7 +1,5 @@
 # Exile Lens
 
-English · [Русский](README.ru.md)
-
 A build planner for Path of Exile 2 that explains the numbers: why your damage is what it is,
 what a given item would give you, and what you are missing compared to someone else's build.
 An open-source alternative to Path of Building: faster and easier to read.
