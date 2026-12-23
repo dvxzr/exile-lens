@@ -18,6 +18,10 @@ An open-source alternative to Path of Building: faster and easier to read.
 - Every number of the calculation on its own tab, with a filter.
 - Passive tree: pan and zoom, node search, taking a node together with its path. The tooltip shows
   what a node gives before you click: "+37.9% damage per second".
+- Attribute nodes: you choose whether new strength, dexterity and intelligence nodes give
+  strength, dexterity or intelligence, and the tooltip counts the path with that choice. A right
+  click on a taken node shows what each option would change; one button gives the same attribute
+  to all of them. Taken attribute nodes are marked with the colour of their choice.
 - Items: the slot list, the item card and the contribution of each of its lines. An item pasted
   as text can be tried on to see what it gives and what it takes away, and then equipped.
 - Damage breakdown: the chain from the skill's base damage to damage per second, with the
@@ -42,8 +46,7 @@ An open-source alternative to Path of Building: faster and easier to read.
   T1 and the position of the value within its range. Every property says what it will give; one
   button fills the item for damage.
 
-Not there yet: attribute choice on strength, dexterity and intelligence nodes, jewels, notes,
-a share card, and pictures of unique items.
+Not there yet: jewels, notes, a share card, and pictures of unique items.
 
 ## Languages
 
@@ -98,6 +101,7 @@ and after `cargo clean`.
 | `--damage` | for a screenshot: open the damage breakdown |
 | `--view <code or file>`, `--view-back` | for a screenshot: open someone else's build for viewing, return to your own right away |
 | `--undo` | for a screenshot: undo the first change to the build, for example after `--take` |
+| `--attr-menu <node>` | for a screenshot: open the options of a taken attribute node |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |
 | `--conditions`, `--switch <setting>` | for a screenshot: open combat conditions, turn a switch on |

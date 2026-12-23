@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
-use exile_lens_engine::{NodeKind, NodePreview, Tree, TreeState};
+use exile_lens_engine::{AttrOptions, NodeKind, NodePreview, Tree, TreeState};
 
 use crate::gains::changes;
 use crate::i18n::Tr;
@@ -26,6 +26,8 @@ struct Node {
     name: String,
     stats: Vec<String>,
     ascendancy: Option<String>,
+    /// Узел характеристики: при взятии выбирается сила, ловкость или интеллект.
+    attribute: bool,
     /// Для поиска: название и свойства строчными буквами, по-английски и на выбранном языке.
     text: String,
     icon: Option<(usize, Rect)>,
@@ -44,6 +46,14 @@ struct Edge {
 pub struct Wish {
     pub toggle: Option<u32>,
     pub preview: Option<u32>,
+    /// Характеристика для новых узлов: 1 сила, 2 ловкость, 3 интеллект.
+    pub attr_default: Option<u8>,
+    /// Показать варианты взятого узла характеристики.
+    pub attr_options: Option<u32>,
+    /// Выбрать вариант узла: узел и номер варианта.
+    pub set_attr: Option<(u32, u32)>,
+    /// Поставить характеристику всем взятым узлам характеристик.
+    pub attr_all: Option<u8>,
 }
 
 /// Узел, найденный общим поиском.
@@ -75,6 +85,11 @@ pub struct TreeView {
     pub search: String,
     /// Узел, к которому привёл общий поиск: он обведён, пока по дереву не щёлкнут.
     focus: Option<u32>,
+    /// Выбор у взятых узлов характеристик: 1 сила, 2 ловкость, 3 интеллект.
+    attrs: HashMap<u32, u8>,
+    attr_default: u8,
+    /// Открытое окно вариантов узла характеристики.
+    menu: Option<AttrOptions>,
     /// Для какого языка собран текст поиска.
     text_lang: Option<crate::i18n::Lang>,
     /// Узлы другого билда: с ними дерево показывает, что есть у обоих, только у меня и только у него.
@@ -123,6 +138,7 @@ impl TreeView {
                     name: n.name.clone(),
                     stats: n.stats.clone(),
                     ascendancy: n.ascendancy.clone(),
+                    attribute: n.attribute,
                     icon,
                 }
             })
@@ -147,6 +163,9 @@ impl TreeView {
             preview: None,
             search: String::new(),
             focus: None,
+            attrs: state.attrs.iter().copied().collect(),
+            attr_default: state.attr_default,
+            menu: None,
             text_lang: None,
             overlay: None,
         };
@@ -158,9 +177,16 @@ impl TreeView {
         self.taken = state.alloc.iter().copied().collect();
         self.used = state.used;
         self.ascendancy = state.ascendancy.clone();
+        self.attrs = state.attrs.iter().copied().collect();
+        self.attr_default = state.attr_default;
+        self.menu = None;
         // После изменения дерева старый расчёт прибавки уже неверен.
         self.preview = None;
         self.asked = None;
+    }
+
+    pub fn set_attr_options(&mut self, options: AttrOptions) {
+        self.menu = Some(options);
     }
 
     pub fn set_preview(&mut self, id: u32, preview: NodePreview) {
@@ -295,6 +321,9 @@ impl TreeView {
                 ui.label(RichText::new(tr.f("tree.used", &[("n", &self.used.to_string())])).color(MID));
             });
         });
+        if self.overlay.is_none() {
+            self.attr_row(ui, tr, &mut wish);
+        }
         ui.add_space(6.0);
 
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -476,6 +505,16 @@ impl TreeView {
                     }
                 }
             }
+            // Взятый узел характеристики помечен цветом выбора: видно, куда ушли очки.
+            if let Some(color) = self.attrs.get(&n.id).and_then(|a| attr_color(*a)).filter(|_| self.overlay.is_none()) {
+                if r >= 6.0 {
+                    let at = p + Vec2::new(r, -r) * 0.72;
+                    painter.circle_filled(at, (r * 0.3).max(3.0) + 1.5, NODE_FILL);
+                    painter.circle_filled(at, (r * 0.3).max(3.0), color);
+                } else {
+                    painter.circle_filled(p, r * 0.68, color);
+                }
+            }
         }
 
         if response.clicked() {
@@ -483,6 +522,13 @@ impl TreeView {
                 wish.toggle = Some(id);
             }
         }
+        // Правый клик по взятому узлу характеристики открывает его варианты.
+        if response.secondary_clicked() {
+            if let Some(id) = self.hover.filter(|id| self.attrs.contains_key(id)) {
+                wish.attr_options = Some(id);
+            }
+        }
+        self.attr_menu(ui.ctx(), tr, &mut wish);
         if let Some(i) = self.hover.and_then(|id| self.index.get(&id)) {
             let n = &self.nodes[*i];
             let anchor = to_screen(n.pos) + Vec2::new((n.radius * zoom).max(8.0) + 16.0, -20.0);
@@ -490,6 +536,92 @@ impl TreeView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         wish
+    }
+
+    /// Строка под кнопками дерева: какую характеристику получают новые узлы и сколько каких уже взято.
+    fn attr_row(&mut self, ui: &mut egui::Ui, tr: &Tr, wish: &mut Wish) {
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(RichText::new(tr.t("tree.attr_new")).size(13.0).color(DIM));
+            for attr in 1..=3u8 {
+                let (Some(key), Some(color)) = (attr_key(attr), attr_color(attr)) else { continue };
+                let count = self.attrs.values().filter(|a| **a == attr).count();
+                let chosen = self.attr_default == attr;
+                let text = RichText::new(format!("{} · {count}", tr.t(key))).size(13.0).color(if chosen { INK } else { MID });
+                let button = egui::Button::new(text).selected(chosen).corner_radius(8.0);
+                let response = ui.add(button);
+                ui.painter().circle_filled(egui::pos2(response.rect.right() - 7.0, response.rect.top() + 7.0), 3.0, color);
+                if response.clicked() && !chosen {
+                    wish.attr_default = Some(attr);
+                }
+            }
+            // Одной кнопкой все взятые узлы получают выбранную характеристику.
+            let others = self.attrs.values().filter(|a| **a != self.attr_default).count();
+            if let Some(key) = attr_key(self.attr_default).filter(|_| others > 0) {
+                ui.add_space(8.0);
+                let text = tr.f("tree.attr_all", &[("attr", tr.t(key)), ("n", &others.to_string())]);
+                if ui.add(egui::Button::new(RichText::new(text).size(13.0).color(MID)).frame(false)).clicked() {
+                    wish.attr_all = Some(self.attr_default);
+                }
+            }
+        });
+    }
+
+    /// Окно вариантов взятого узла характеристики: у каждого написано, что он изменит.
+    fn attr_menu(&mut self, ctx: &egui::Context, tr: &Tr, wish: &mut Wish) {
+        let Some(menu) = &self.menu else { return };
+        let frame = egui::Frame::new().fill(TIP).stroke(Stroke::new(1.0, TIP_LINE)).corner_radius(12).inner_margin(egui::Margin::same(16));
+        let mut picked = None;
+        let modal = egui::Modal::new(egui::Id::unique("attr-menu")).frame(frame).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(RichText::new(tr.t("tree.attr_title")).size(17.0).variation("wght", 500.0));
+            ui.add_space(6.0);
+            for option in &menu.options {
+                let name = attr_key(option.attr).map_or_else(|| tr.name(&option.name).to_owned(), |k| tr.t(k).to_owned());
+                let color = attr_color(option.attr).unwrap_or(MID);
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), egui::Sense::click());
+                if option.current || response.hovered() {
+                    let fill = if option.current { Color32::from_rgb(0x26, 0x26, 0x29) } else { Color32::from_rgb(0x1e, 0x1e, 0x21) };
+                    ui.painter().rect_filled(rect, 8.0, fill);
+                }
+                let painter = ui.painter_at(rect);
+                painter.circle_filled(egui::pos2(rect.left() + 16.0, rect.top() + 14.0), 4.0, color);
+                painter.text(
+                    egui::pos2(rect.left() + 30.0, rect.top() + 14.0),
+                    egui::Align2::LEFT_CENTER,
+                    &name,
+                    egui::FontId::proportional(15.0),
+                    INK,
+                );
+                let (text, text_color) = if option.current {
+                    (tr.t("tree.attr_now").to_owned(), DIM)
+                } else {
+                    let gains = changes(&option.changes, tr);
+                    let good = gains.first().is_none_or(|g| g.1);
+                    let text = gains.iter().take(3).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
+                    if text.is_empty() {
+                        (tr.t("tip.no_change").to_owned(), DIM)
+                    } else {
+                        (text, if good { UP } else { WARN })
+                    }
+                };
+                painter.text(
+                    egui::pos2(rect.left() + 30.0, rect.top() + 33.0),
+                    egui::Align2::LEFT_CENTER,
+                    text,
+                    egui::FontId::proportional(12.5),
+                    text_color,
+                );
+                if response.clicked() && !option.current {
+                    picked = Some((menu.id, option.index));
+                }
+            }
+        });
+        if picked.is_some() || modal.should_close() {
+            wish.set_attr = picked;
+            self.menu = None;
+        }
     }
 
     fn to_world(&self, rect: Rect, p: Pos2) -> Vec2 {
@@ -527,8 +659,36 @@ impl TreeView {
                         };
                         ui.label(RichText::new(tr.t(kind)).size(13.0).color(DIM));
                         ui.add_space(4.0);
-                        for line in &n.stats {
-                            ui.label(RichText::new(tr.stat(line)).color(MID));
+                        // Свойства узла характеристики прочитаны при загрузке билда и после смены выбора устаревают:
+                        // строку собираем из текущего выбора, число берём из исходной.
+                        let chosen = self.attrs.get(&n.id).copied().or(n.attribute.then_some(self.attr_default));
+                        let own_line = chosen.and_then(|attr| {
+                            let name = ["Strength", "Dexterity", "Intelligence"].get(attr.checked_sub(1)? as usize)?;
+                            let (amount, _) = n.stats.first()?.split_once(" to ")?;
+                            Some(format!("{amount} to {name}"))
+                        });
+                        match own_line {
+                            Some(line) => {
+                                ui.label(RichText::new(tr.stat(&line)).color(MID));
+                            }
+                            None => {
+                                for line in &n.stats {
+                                    ui.label(RichText::new(tr.stat(line)).color(MID));
+                                }
+                            }
+                        }
+                        if n.attribute {
+                            // У взятого узла показываем выбор, у свободного то, что он получит.
+                            let (key, attr) = match self.attrs.get(&n.id) {
+                                Some(attr) => ("tree.attr_chosen", *attr),
+                                None => ("tree.attr_will", self.attr_default),
+                            };
+                            if let (Some(name), Some(color)) = (attr_key(attr), attr_color(attr)) {
+                                ui.label(RichText::new(tr.f(key, &[("attr", tr.t(name))])).color(color));
+                            }
+                            if self.attrs.contains_key(&n.id) {
+                                ui.label(RichText::new(tr.t("tree.attr_hint")).size(13.0).color(DIM));
+                            }
                         }
                         ui.add_space(6.0);
                         ui.separator();
@@ -563,6 +723,25 @@ impl TreeView {
             },
         );
     }
+}
+
+/// Цвет характеристики: 1 сила, 2 ловкость, 3 интеллект.
+fn attr_color(attr: u8) -> Option<Color32> {
+    Some(match attr {
+        1 => Color32::from_rgb(0xe0, 0x7a, 0x5f),
+        2 => Color32::from_rgb(0x7c, 0xc8, 0x8a),
+        3 => Color32::from_rgb(0x6f, 0xa8, 0xf0),
+        _ => return None,
+    })
+}
+
+fn attr_key(attr: u8) -> Option<&'static str> {
+    Some(match attr {
+        1 => "attr.str",
+        2 => "attr.dex",
+        3 => "attr.int",
+        _ => return None,
+    })
 }
 
 fn build_edges(tree: &Tree, nodes: &[Node], index: &HashMap<u32, usize>) -> Vec<Edge> {

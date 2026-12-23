@@ -35,7 +35,7 @@ pub use icons::{build_icon_sheets, class_art, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
 pub use overview::{Boost, MaxHit, Overview, SkillRow};
 pub use suggest::{ItemSuggestion, NodeSuggestion, Suggestions};
-pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
+pub use tree::{strip_colors, AttrOption, AttrOptions, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
 
 /// Почему код билда не удалось прочитать. Окно показывает эти причины на языке пользователя.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub struct Engine {
     lua: Lua,
 }
 
-fn lx<T>(r: mlua::Result<T>) -> Result<T> {
+pub(crate) fn lx<T>(r: mlua::Result<T>) -> Result<T> {
     r.map_err(|e| anyhow!("{e}"))
 }
 
@@ -157,6 +157,8 @@ impl Engine {
             build.skillsTab:PasteSocketGroup("Arc 20/0  1\nLongshot I 1/0  1\n")
             build.skillsTab:PasteSocketGroup("Lightning Warp 20/0  1\n")
             build.mainSocketGroup = 1
+            -- Узлы характеристик на пути чародейки дают интеллект.
+            build.spec.attributeIndex = 3
             -- Несколько значимых узлов дерева: урон, скорость и защита.
             for _, id in ipairs({ 51184, 61338, 3215, 3823, 36302, 2254, 19125, 44293, 9642 }) do
                 local node = build.spec.nodes[id]
@@ -247,7 +249,7 @@ impl Engine {
         &self.lua
     }
 
-    fn lens_fn(&self, func: &str) -> Result<mlua::Function> {
+    pub(crate) fn lens_fn(&self, func: &str) -> Result<mlua::Function> {
         let lens: Table = lx(self.lua.globals().get("__lensTree"))?;
         lx(lens.get(func))
     }

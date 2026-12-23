@@ -54,6 +54,8 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Открыть варианты этого узла характеристики, тем же путём, что и правый клик.
+    pub attr_menu: Option<u32>,
     /// Открыть поиск с этим запросом, а с `search_go` сразу перейти по первой находке.
     pub search: Option<String>,
     pub search_go: bool,
@@ -150,6 +152,7 @@ struct App {
     start_view: Option<String>,
     start_view_back: bool,
     start_undo: bool,
+    start_attr_menu: Option<u32>,
     start_search: Option<(String, bool)>,
     search: SearchView,
     /// Виды изменений, которые сейчас можно отменить и вернуть.
@@ -236,6 +239,7 @@ impl App {
             start_view: start.view,
             start_view_back: start.view_back,
             start_undo: start.undo,
+            start_attr_menu: start.attr_menu,
             start_search: start.search.map(|query| (query, start.search_go)),
             search: SearchView::default(),
             undo: None,
@@ -297,6 +301,9 @@ impl App {
                     if let Some(code) = self.start_view.take() {
                         self.view(code);
                     }
+                    if let Some(id) = self.start_attr_menu {
+                        self.worker.send(Cmd::AttrOptions(id));
+                    }
                     if let Some((query, go)) = self.start_search.take() {
                         self.search.show(&query);
                         self.search.go_now = go;
@@ -332,6 +339,12 @@ impl App {
                     self.overview.set(OverviewData { overview: *overview, damage: *damage, slots }, art_coming)
                 }
                 Reply::Art(w, h, rgba) => self.overview.set_art(ctx, w, h, &rgba),
+                Reply::AttrOptions(options) => {
+                    self.start_attr_menu = None;
+                    if let Some(tree) = &mut self.tree {
+                        tree.set_attr_options(*options);
+                    }
+                }
                 Reply::Suggestions(found) => self.overview.set_suggestions(*found),
                 Reply::Config(data) => {
                     self.config.set(*data);
@@ -377,7 +390,9 @@ impl App {
         }
         // Для снимка дерева ждём и само дерево, и расчёт прибавки под мышью.
         let tree_ready = match self.tab {
-            Tab::Tree => !self.busy && !self.start_undo && self.tree.as_ref().is_some_and(|t| t.settled()),
+            Tab::Tree => {
+                !self.busy && !self.start_undo && self.start_attr_menu.is_none() && self.tree.as_ref().is_some_and(|t| t.settled())
+            }
             Tab::Items => !self.busy && self.items.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
@@ -484,16 +499,36 @@ impl App {
             ui.add_space(6.0);
             tree.ui(ui, tr)
         });
-        if let Some(id) = modal.inner.toggle {
-            self.busy = true;
-            self.worker.send(Cmd::Toggle(id));
-        }
-        if let Some(id) = modal.inner.preview {
-            self.worker.send(Cmd::Preview(id));
-        }
         if close || modal.should_close() {
             tree.set_overlay(None);
             self.tree_popup = false;
+        }
+        self.tree_wish(modal.inner);
+    }
+
+    /// Выполняет то, о чём попросил экран дерева.
+    fn tree_wish(&mut self, wish: crate::tree_view::Wish) {
+        if let Some(id) = wish.toggle {
+            self.busy = true;
+            self.worker.send(Cmd::Toggle(id));
+        }
+        if let Some(id) = wish.preview {
+            self.worker.send(Cmd::Preview(id));
+        }
+        if let Some(attr) = wish.attr_default {
+            self.busy = true;
+            self.worker.send(Cmd::AttrDefault(attr));
+        }
+        if let Some(id) = wish.attr_options {
+            self.worker.send(Cmd::AttrOptions(id));
+        }
+        if let Some((id, index)) = wish.set_attr {
+            self.busy = true;
+            self.worker.send(Cmd::SetAttr(id, index));
+        }
+        if let Some(attr) = wish.attr_all {
+            self.busy = true;
+            self.worker.send(Cmd::SetAttrAll(attr));
         }
     }
 
@@ -838,13 +873,7 @@ impl App {
             match &mut self.tree {
                 Some(tree) => {
                     let wish = tree.ui(ui, &self.tr);
-                    if let Some(id) = wish.toggle {
-                        self.busy = true;
-                        self.worker.send(Cmd::Toggle(id));
-                    }
-                    if let Some(id) = wish.preview {
-                        self.worker.send(Cmd::Preview(id));
-                    }
+                    self.tree_wish(wish);
                 }
                 None => {
                     ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));

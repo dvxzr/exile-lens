@@ -189,6 +189,53 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.summary().unwrap(), mine_before, "после просмотра свой билд тот же");
     engine.load_demo().unwrap();
 
+    // Характеристики узлов: пример берёт интеллект, вариант узла меняется, новые узлы получают выбранную.
+    let state = engine.tree_state().unwrap();
+    assert!(state.attrs.len() > 5 && state.attrs.iter().all(|a| a.1 == 3), "{:?}", state.attrs);
+    assert_eq!(state.attr_default, 3, "по умолчанию та характеристика, что чаще взята");
+    let node = state.attrs[0].0;
+    let options = engine.attribute_options(node).unwrap();
+    assert_eq!(options.options.iter().map(|o| o.attr).collect::<Vec<_>>(), vec![1, 2, 3], "особые варианты закрыты");
+    let current = options.options.iter().find(|o| o.current).unwrap();
+    assert!(current.attr == 3 && current.changes.is_empty());
+    let strength = options.options.iter().find(|o| o.attr == 1).unwrap();
+    let change = |key: &str| strength.changes.iter().find(|c| c.key == key).map(|c| c.after - c.before);
+    assert!(change("Str").unwrap() > 0.0 && change("Int").unwrap() < 0.0, "{:?}", strength.changes);
+    let before = engine.summary().unwrap();
+    assert!(engine.set_attribute(node, strength.index).unwrap());
+    assert!(!engine.set_attribute(node, strength.index).unwrap(), "повторный выбор ничего не меняет");
+    let after = engine.summary().unwrap();
+    assert!((after.stat("Str") - before.stat("Str") - change("Str").unwrap()).abs() < 1e-6, "выбор даёт обещанное");
+    assert!((after.stat("Int") - before.stat("Int") - change("Int").unwrap()).abs() < 1e-6);
+    assert!(engine.tree_state().unwrap().attrs.contains(&(node, 1)));
+    // Выбор переживает код билда.
+    let code = engine.export_code().unwrap();
+    engine.load_code(&code).unwrap();
+    assert!(engine.tree_state().unwrap().attrs.contains(&(node, 1)));
+    assert_eq!(engine.summary().unwrap().stat("Str"), after.stat("Str"));
+    // Новый узел характеристики получает ловкость, и подсказка обещает именно её.
+    assert!(engine.set_attribute_default(2).unwrap());
+    assert_eq!(engine.tree_state().unwrap().attr_default, 2);
+    let taken: std::collections::HashSet<u32> = engine.tree_state().unwrap().alloc.into_iter().collect();
+    let tree = engine.tree().unwrap();
+    let fresh = tree
+        .nodes
+        .iter()
+        .filter(|n| n.attribute && !taken.contains(&n.id))
+        .find(|n| engine.node_preview(n.id).is_ok_and(|p| p.path.len() == 1))
+        .expect("рядом с билдом есть свободный узел характеристики");
+    let preview = engine.node_preview(fresh.id).unwrap();
+    let dex = preview.changes.iter().find(|c| c.key == "Dex").expect("подсказка считает узел с ловкостью");
+    let before = engine.summary().unwrap().stat("Dex");
+    assert!(engine.toggle_node(fresh.id).unwrap());
+    assert!(engine.tree_state().unwrap().attrs.contains(&(fresh.id, 2)));
+    assert!((engine.summary().unwrap().stat("Dex") - before - (dex.after - dex.before)).abs() < 1e-6);
+    // Одна кнопка ставит интеллект всем узлам характеристик.
+    assert_eq!(engine.set_attribute_all(3).unwrap(), 2);
+    assert!(engine.tree_state().unwrap().attrs.iter().all(|a| a.1 == 3));
+    assert_eq!(engine.set_attribute_all(3).unwrap(), 0);
+    engine.load_demo().unwrap();
+
     // Отмена: шаг назад возвращает билд целиком, шаг вперёд повторяет изменение.
     let mut history = exile_lens_engine::History::default();
     let start = engine.summary().unwrap();

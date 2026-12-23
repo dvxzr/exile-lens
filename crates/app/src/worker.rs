@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, class_art, decode_code, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown,
-    Engine, History, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
+    build_icon_sheets, class_art, decode_code, AttrOptions, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted,
+    DamageBreakdown, Engine, History, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree,
+    TreeState,
 };
 
 pub enum Cmd {
@@ -17,6 +18,14 @@ pub enum Cmd {
     View(String),
     /// Вернуть свой билд после просмотра чужого.
     Return,
+    /// Характеристика для новых узлов дерева: 1 сила, 2 ловкость, 3 интеллект.
+    AttrDefault(u8),
+    /// Варианты взятого узла характеристики.
+    AttrOptions(u32),
+    /// Выбрать вариант узла характеристики: узел и номер варианта.
+    SetAttr(u32, u32),
+    /// Поставить одну характеристику всем взятым узлам характеристик.
+    SetAttrAll(u8),
     /// Отменить последнее изменение билда.
     Undo,
     /// Вернуть отменённое изменение.
@@ -97,6 +106,7 @@ pub enum Reply {
     /// Картина класса: ширина, высота и точки RGBA. Приходит, когда класс сменился.
     Art(u32, u32, Vec<u8>),
     Suggestions(Box<Suggestions>),
+    AttrOptions(Box<AttrOptions>),
     CraftBases(String, Vec<CraftBase>),
     Crafted {
         slot: String,
@@ -184,6 +194,7 @@ impl Worker {
                     // Перед изменением билда берём снимок: по нему работает «Отменить».
                     let kind = match &cmd {
                         Cmd::Toggle(_) => Some("node"),
+                        Cmd::SetAttr(..) | Cmd::SetAttrAll(_) => Some("attr"),
                         Cmd::Equip(..) => Some("item"),
                         Cmd::Take(_) => Some("take"),
                         Cmd::MainSkill(_) => Some("skill"),
@@ -253,6 +264,19 @@ impl Worker {
                             });
                             send(Reply::History(history.undo_kind(), history.redo_kind()));
                         }
+                        Cmd::AttrDefault(attr) => send(match engine.set_attribute_default(attr) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::AttrOptions(id) => send(engine.attribute_options(id).map_or_else(&fail, |o| Reply::AttrOptions(Box::new(o)))),
+                        Cmd::SetAttr(id, index) => send(match engine.set_attribute(id, index) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::SetAttrAll(attr) => send(match engine.set_attribute_all(attr) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
                         Cmd::Toggle(id) => send(match engine.toggle_node(id) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),

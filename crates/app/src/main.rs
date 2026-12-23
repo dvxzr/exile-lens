@@ -77,6 +77,10 @@ fn main() -> Result<()> {
             }
             "--view-back" => start.view_back = true,
             "--undo" => start.undo = true,
+            "--attr-menu" => {
+                let Some(id) = it.next().and_then(|id| id.parse().ok()) else { bail!("--attr-menu needs a node number") };
+                start.attr_menu = Some(id);
+            }
             "--search" => {
                 let Some(query) = it.next() else { bail!("--search needs a query, for example \"storm\"") };
                 start.search = Some(query.clone());

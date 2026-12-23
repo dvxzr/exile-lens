@@ -3,7 +3,7 @@
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
 
-use crate::Engine;
+use crate::{lx, Engine};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum NodeKind {
@@ -62,6 +62,12 @@ pub struct Tree {
 pub struct TreeState {
     #[serde(deserialize_with = "list_or_empty")]
     pub alloc: Vec<u32>,
+    /// Взятые узлы характеристик: номер узла и выбор, 1 сила, 2 ловкость, 3 интеллект, 0 другой вариант.
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub attrs: Vec<(u32, u8)>,
+    /// Какую характеристику получит новый узел: 1 сила, 2 ловкость, 3 интеллект.
+    #[serde(default)]
+    pub attr_default: u8,
     pub used: u32,
     pub asc_used: u32,
     pub ascendancy: Option<String>,
@@ -124,6 +130,29 @@ pub fn strip_colors(text: &str) -> String {
     out
 }
 
+/// Вариант узла характеристики.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AttrOption {
+    /// Номер варианта в данных узла, по нему он выбирается.
+    pub index: u32,
+    pub name: String,
+    /// 1 сила, 2 ловкость, 3 интеллект, 0 особый вариант, открытый другим узлом.
+    pub attr: u8,
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub stats: Vec<String>,
+    pub current: bool,
+    /// Что изменится, если выбрать этот вариант вместо текущего.
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub changes: Vec<StatChange>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AttrOptions {
+    pub id: u32,
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub options: Vec<AttrOption>,
+}
+
 impl Engine {
     fn call_json<T: serde::de::DeserializeOwned>(&self, func: &str, arg: Option<u32>) -> Result<T> {
         let text = self.call_lens(func, arg)?;
@@ -149,6 +178,42 @@ impl Engine {
     /// Берёт узел вместе с путём до него или убирает вместе с зависимыми. Возвращает, изменилось ли дерево.
     pub fn toggle_node(&self, id: u32) -> Result<bool> {
         self.call_toggle(id)
+    }
+
+    /// Задаёт характеристику для узлов, которые будут взяты дальше: 1 сила, 2 ловкость, 3 интеллект.
+    pub fn set_attribute_default(&self, attr: u8) -> Result<bool> {
+        self.call_bool("set_attr_default", &[attr as u32])
+    }
+
+    /// Меняет вариант взятого узла характеристики. `index` это номер варианта из [`Engine::attribute_options`].
+    pub fn set_attribute(&self, id: u32, index: u32) -> Result<bool> {
+        self.call_bool("set_attr", &[id, index])
+    }
+
+    /// Ставит одну характеристику всем взятым узлам характеристик. Возвращает, сколько узлов изменилось.
+    pub fn set_attribute_all(&self, attr: u8) -> Result<u32> {
+        let changed = lx(self.lens_fn("set_attr_all")?.call::<u32>(attr as u32))?;
+        self.check()?;
+        Ok(changed)
+    }
+
+    /// Варианты взятого узла характеристики и что изменит каждый. У невзятого узла список пуст.
+    pub fn attribute_options(&self, id: u32) -> Result<AttrOptions> {
+        let mut found: AttrOptions = self.call_json("attr_options", Some(id))?;
+        for option in &mut found.options {
+            option.name = strip_colors(&option.name);
+            for line in &mut option.stats {
+                *line = strip_colors(line);
+            }
+        }
+        Ok(found)
+    }
+
+    fn call_bool(&self, func: &str, args: &[u32]) -> Result<bool> {
+        let args: Vec<mlua::Value> = args.iter().map(|a| mlua::Value::Integer(*a as i64)).collect();
+        let done = lx(self.lens_fn(func)?.call::<bool>(mlua::MultiValue::from_vec(args)))?;
+        self.check()?;
+        Ok(done)
     }
 
     /// Считает, что изменит клик по узлу, не меняя билд.

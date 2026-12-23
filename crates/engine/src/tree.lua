@@ -75,13 +75,142 @@ function lens.tree()
 	return json.encode({ version = tree.treeVersion, nodes = nodes, edges = edges })
 end
 
+-- Узлы характеристик: при взятии игрок выбирает силу, ловкость или интеллект.
+local ATTR = { "Strength", "Dexterity", "Intelligence" }
+
+local function attr_index(name)
+	for i, attr in ipairs(ATTR) do
+		if attr == name then return i end
+	end
+	return 0
+end
+
+-- Какую характеристику получают новые узлы: выбор пользователя, иначе та, что чаще взята в дереве,
+-- иначе самая высокая у персонажа. PoB без выбора ставит силу любому классу.
+function lens.attr_default()
+	local spec = build.spec
+	if spec.lensAttr then return spec.lensAttr end
+	local count = { 0, 0, 0 }
+	for _, node in pairs(spec.allocNodes) do
+		local i = node.isAttribute and attr_index(node.dn) or 0
+		if i > 0 then count[i] = count[i] + 1 end
+	end
+	local best = 1
+	for i = 2, 3 do
+		if count[i] > count[best] then best = i end
+	end
+	if count[best] > 0 then return best end
+	local out = build.calcsTab.mainOutput or {}
+	local values = { out.Str or 0, out.Dex or 0, out.Int or 0 }
+	for i = 2, 3 do
+		if values[i] > values[best] then best = i end
+	end
+	return best
+end
+
+function lens.set_attr_default(index)
+	if index < 1 or index > #ATTR then return false end
+	build.spec.lensAttr = index
+	return true
+end
+
+-- Номер варианта узла для характеристики. В данных игры порядок вариантов у узлов один, но берём по имени.
+local function option_index(spec, id, attr)
+	return spec:GetAttributeIndexForNodeId(id, ATTR[attr])
+end
+
+local function unlocked(spec, option)
+	if not option.unlockedBy then return true end
+	for _, id in ipairs(option.unlockedBy) do
+		if spec.allocNodes[id] then return true end
+	end
+	return false
+end
+
+-- Копия узла с выбранным вариантом, как её делает SwitchAttributeNode, но без записи в билд.
+local function with_option(spec, id, index)
+	local node = copyTableSafe(spec.tree.nodes[id], true, true)
+	local option = node.options and node.options[index]
+	if not option then return nil end
+	spec:ReplaceNode(node, option)
+	spec.tree:ProcessStats(node)
+	return node
+end
+
+-- Меняет характеристику взятого узла.
+function lens.set_attr(id, index)
+	local spec = build.spec
+	local node = spec.nodes[id]
+	if not node or not node.isAttribute or not node.alloc then return false end
+	local option = node.options and node.options[index]
+	if not option or not unlocked(spec, option) or node.dn == option.dn then return false end
+	spec:SwitchAttributeNode(id, index)
+	spec:BuildAllDependsAndPaths()
+	spec:AddUndoState()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return true
+end
+
+-- Ставит одну характеристику всем взятым узлам характеристик. Возвращает, сколько узлов изменилось.
+function lens.set_attr_all(attr)
+	local spec = build.spec
+	local changed = 0
+	for id, node in pairs(spec.allocNodes) do
+		if node.isAttribute then
+			local index = option_index(spec, id, attr)
+			if index > 0 and node.dn ~= ATTR[attr] then
+				spec:SwitchAttributeNode(id, index)
+				changed = changed + 1
+			end
+		end
+	end
+	if changed > 0 then
+		spec:BuildAllDependsAndPaths()
+		spec:AddUndoState()
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+	return changed
+end
+
+-- Варианты взятого узла характеристики и что изменит каждый.
+function lens.attr_options(id)
+	local spec = build.spec
+	local node = spec.nodes[id]
+	local list = {}
+	if node and node.isAttribute and node.alloc then
+		local calcFunc, base = build.calcsTab:GetMiscCalculator(build)
+		for index, option in ipairs(node.options or {}) do
+			if unlocked(spec, option) then
+				local current = node.dn == option.dn
+				local changes = {}
+				if not current then
+					local other = with_option(spec, id, index)
+					if other then
+						changes = lens.diff(base, calcFunc({ removeNodes = { [node] = true }, addNodes = { [other] = true } }))
+					end
+				end
+				list[#list + 1] = {
+					index = index, name = option.dn or "", attr = attr_index(option.dn),
+					stats = option.sd or {}, current = current, changes = changes,
+				}
+			end
+		end
+	end
+	return json.encode({ id = id, options = list })
+end
+
 function lens.state()
 	local spec = build.spec
-	local alloc = {}
-	for id in pairs(spec.allocNodes) do alloc[#alloc + 1] = id end
+	local alloc, attrs = {}, {}
+	for id, node in pairs(spec.allocNodes) do
+		alloc[#alloc + 1] = id
+		if node.isAttribute then attrs[#attrs + 1] = { id, attr_index(node.dn) } end
+	end
 	local used, ascUsed = spec:CountAllocNodes()
 	return json.encode({
-		alloc = alloc, used = used, asc_used = ascUsed,
+		alloc = alloc, attrs = attrs, attr_default = lens.attr_default(), used = used, asc_used = ascUsed,
 		ascendancy = spec.curAscendClassBaseName ~= "None" and spec.curAscendClassBaseName or nil,
 	})
 end
@@ -93,6 +222,8 @@ function lens.toggle(id)
 	if node.alloc then
 		spec:DeallocNode(node)
 	elseif node.path then
+		-- Узлы характеристик на пути получают выбранную характеристику, а не силу по умолчанию.
+		spec.attributeIndex = lens.attr_default()
 		spec:AllocNode(node)
 	else
 		return false
@@ -125,9 +256,12 @@ function lens.preview(id)
 	if not node then return json.encode({ path = {}, changes = {} }) end
 	local path = (node.alloc and node.depends) or node.path or {}
 	local ids, set = {}, {}
+	local attr = lens.attr_default()
 	for _, n in ipairs(path) do
 		ids[#ids + 1] = n.id
-		set[n] = true
+		-- Невзятый узел характеристики ещё пустой: считаем его с той характеристикой, которую он получит.
+		local chosen = not node.alloc and n.isAttribute and with_option(spec, n.id, option_index(spec, n.id, attr))
+		set[chosen or n] = true
 	end
 	local changes = {}
 	if #ids > 0 and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
