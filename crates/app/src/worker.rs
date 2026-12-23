@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, CodeError, Comparison, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary,
-    Tree, TreeState,
+    build_icon_sheets, CodeError, Comparison, ConfigOptions, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview,
+    SlotInfo, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -31,6 +31,10 @@ pub enum Cmd {
     Compare(String),
     /// Забрать часть сравнённого билда: слот вещи, `tree`, `skills`, `config` или `all`.
     Take(String),
+    /// Прочитать условия боя.
+    Config,
+    /// Поменять настройку: имя и значение.
+    SetConfig(String, serde_json::Value),
 }
 
 /// Дерево вместе с картинками узлов. Приходит после загрузки билда.
@@ -53,6 +57,7 @@ pub enum Reply {
     Trial(ItemDetail),
     Damage(Box<DamageBreakdown>),
     Compared(Box<Comparison>),
+    Config(Box<ConfigOptions>),
     /// Сравнить не удалось.
     CompareFailed(Failure),
     Preview {
@@ -155,6 +160,11 @@ impl Worker {
                             Err(e) => Reply::CompareFailed(failure(e)),
                         }),
                         Cmd::Take(part) => send(match engine.take_part(&part) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::Config => send(engine.config().map_or_else(&fail, |c| Reply::Config(Box::new(c)))),
+                        Cmd::SetConfig(var, value) => send(match engine.set_config(&var, &value) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),

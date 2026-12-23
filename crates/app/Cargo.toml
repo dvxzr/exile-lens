@@ -10,3 +10,4 @@ exile-lens-engine = { path = "../engine" }
 anyhow = "1"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "clipboard", "accesskit", "system_fonts", "x11", "wayland"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1.0.157"

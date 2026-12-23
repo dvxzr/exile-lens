@@ -41,6 +41,28 @@ fn spark_build_survives_export_and_import() {
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
     assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Условия боя: показаны только относящиеся к билду, эффект переключателя сбывается.
+    let cfg = engine.config().unwrap();
+    assert!(cfg.total > 400 && cfg.options.len() > 20 && cfg.options.len() < cfg.total / 2, "{} из {}", cfg.options.len(), cfg.total);
+    let shock = cfg.options.iter().find(|o| o.var == "conditionEnemyShocked").expect("шок относится к билду с молнией");
+    assert_eq!(shock.kind, "check");
+    let promised = shock.effect.iter().find(|c| c.key == "CombinedDPS").expect("шок меняет урон").after;
+    let dps_before = engine.summary().unwrap().stat("CombinedDPS");
+    assert!(promised > dps_before * 1.1);
+    assert!(engine.set_config("conditionEnemyShocked", &serde_json::json!(true)).unwrap());
+    assert!((engine.summary().unwrap().stat("CombinedDPS") / promised - 1.0).abs() < 1e-9);
+    let on = engine.config().unwrap();
+    assert_eq!(on.options.iter().find(|o| o.var == "conditionEnemyShocked").unwrap().value, serde_json::json!(true));
+    assert!(engine.set_config("conditionEnemyShocked", &serde_json::Value::Null).unwrap());
+    assert!((engine.summary().unwrap().stat("CombinedDPS") / dps_before - 1.0).abs() < 1e-9);
+    // Обычный враг вместо босса: сопротивление ниже, урон выше.
+    let boss = cfg.options.iter().find(|o| o.var == "enemyIsBoss").unwrap();
+    assert!(boss.choices.len() >= 3 && boss.choices.iter().any(|c| c.value == boss.value));
+    assert!(engine.set_config("enemyIsBoss", &boss.choices[0].value).unwrap());
+    assert!(engine.summary().unwrap().stat("CombinedDPS") > dps_before * 1.2);
+    assert!(!engine.set_config("noSuchSetting", &serde_json::json!(1)).unwrap());
+    engine.load_demo().unwrap();
+
     // Сравнение: другой билд это пример с другим кольцом и восемью узлами дерева.
     let mine_before = engine.summary().unwrap();
     let better_ring = "Rarity: RARE\nTest Band\nSapphire Ring\nImplicits: 1\n+25% to Cold Resistance\n60% increased Lightning Damage\n+150 to maximum Life";

@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, 
 use exile_lens_engine::Summary;
 
 use crate::compare_view::CompareView;
+use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
@@ -47,6 +48,9 @@ pub struct Start {
     pub compare: Option<String>,
     /// После сравнения забрать эту часть, тем же путём, что и кнопка.
     pub take_part: Option<String>,
+    /// Открыть условия боя и сразу включить этот переключатель.
+    pub conditions: bool,
+    pub switch: Option<String>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -56,6 +60,7 @@ enum Tab {
     Items,
     Damage,
     Compare,
+    Conditions,
 }
 
 pub fn run(start: Start) -> Result<()> {
@@ -112,6 +117,8 @@ struct App {
     items: ItemsView,
     damage: DamageView,
     compare: CompareView,
+    config: ConfigView,
+    start_switch: Option<String>,
     tab: Tab,
     start_hover: Option<u32>,
     start_take: Option<u32>,
@@ -157,6 +164,8 @@ impl App {
             },
             damage: DamageView::default(),
             compare: CompareView::with_code(start.compare.clone()),
+            config: ConfigView::default(),
+            start_switch: start.switch,
             tab: if start.tree {
                 Tab::Tree
             } else if start.items {
@@ -165,6 +174,8 @@ impl App {
                 Tab::Damage
             } else if start.compare.is_some() {
                 Tab::Compare
+            } else if start.conditions {
+                Tab::Conditions
             } else {
                 Tab::Overview
             },
@@ -195,6 +206,7 @@ impl App {
                             self.tree = None;
                             self.items.reset();
                             self.damage.reset();
+                            self.config.reset();
                             self.compare.invalidate();
                             if !is_demo {
                                 self.import_open = false;
@@ -204,6 +216,7 @@ impl App {
                         None => {
                             self.items.invalidate();
                             self.damage.invalidate();
+                            self.config.invalidate();
                             self.compare.invalidate();
                             if let Some(t) = &mut self.tree {
                                 t.set_state(&state);
@@ -230,6 +243,13 @@ impl App {
                 Reply::Item(detail) => self.items.set_detail(detail),
                 Reply::Trial(detail) => self.items.set_trial(detail),
                 Reply::Damage(data) => self.damage.set(*data),
+                Reply::Config(data) => {
+                    self.config.set(*data);
+                    if let Some(var) = self.start_switch.take() {
+                        self.busy = true;
+                        self.worker.send(Cmd::SetConfig(var, serde_json::Value::Bool(true)));
+                    }
+                }
                 Reply::Compared(data) => {
                     self.compare.set(*data);
                     if let Some(part) = self.start_take_part.take() {
@@ -260,6 +280,7 @@ impl App {
             Tab::Tree => !self.busy && self.tree.as_ref().is_some_and(|t| t.settled()),
             Tab::Items => !self.busy && self.items.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
+            Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
             Tab::Compare => !self.busy && self.start_take_part.is_none() && self.compare.settled(),
             Tab::Overview => true,
         };
@@ -345,6 +366,7 @@ impl App {
                 (Tab::Tree, "tab.tree"),
                 (Tab::Items, "tab.items"),
                 (Tab::Damage, "tab.damage"),
+                (Tab::Conditions, "tab.conditions"),
                 (Tab::Compare, "tab.compare"),
             ] {
                 let title = self.tr.t(key);
@@ -458,6 +480,17 @@ impl App {
                 None => {
                     ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));
                 }
+            }
+            return;
+        }
+        if self.tab == Tab::Conditions {
+            let wish = self.config.ui(ui, &self.tr, self.busy);
+            if wish.load {
+                self.worker.send(Cmd::Config);
+            }
+            if let Some((var, value)) = wish.set {
+                self.busy = true;
+                self.worker.send(Cmd::SetConfig(var, value));
             }
             return;
         }

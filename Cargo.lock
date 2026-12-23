@@ -998,6 +998,7 @@ dependencies = [
  "eframe",
  "exile-lens-engine",
  "image",
+ "serde_json",
 ]
 
 [[package]]
