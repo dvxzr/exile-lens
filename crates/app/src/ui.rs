@@ -17,6 +17,7 @@ use crate::items_view::ItemsView;
 use crate::overview_view::{element_color, element_key, Go, OverviewData, OverviewView};
 use crate::paths;
 use crate::search_view::{Hit, SearchView, Sources};
+use crate::share_view::ShareView;
 use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Failure, Reply, Worker};
 
@@ -54,6 +55,9 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Открыть «Поделиться», а с `share_save` ещё и сохранить картинку билда.
+    pub share: bool,
+    pub share_save: bool,
     /// Открыть варианты этого узла характеристики, тем же путём, что и правый клик.
     pub attr_menu: Option<u32>,
     /// Открыть поиск с этим запросом, а с `search_go` сразу перейти по первой находке.
@@ -155,6 +159,8 @@ struct App {
     start_attr_menu: Option<u32>,
     start_search: Option<(String, bool)>,
     search: SearchView,
+    share: ShareView,
+    start_share: Option<bool>,
     /// Виды изменений, которые сейчас можно отменить и вернуть.
     undo: Option<&'static str>,
     redo: Option<&'static str>,
@@ -242,6 +248,8 @@ impl App {
             start_attr_menu: start.attr_menu,
             start_search: start.search.map(|query| (query, start.search_go)),
             search: SearchView::default(),
+            share: ShareView::default(),
+            start_share: start.share.then_some(start.share_save),
             undo: None,
             redo: None,
             viewing: None,
@@ -304,6 +312,10 @@ impl App {
                     if let Some(id) = self.start_attr_menu {
                         self.worker.send(Cmd::AttrOptions(id));
                     }
+                    if let Some(save) = self.start_share.take() {
+                        self.share.show();
+                        self.share.save_now = save;
+                    }
                     if let Some((query, go)) = self.start_search.take() {
                         self.search.show(&query);
                         self.search.go_now = go;
@@ -339,6 +351,10 @@ impl App {
                     self.overview.set(OverviewData { overview: *overview, damage: *damage, slots }, art_coming)
                 }
                 Reply::Art(w, h, rgba) => self.overview.set_art(ctx, w, h, &rgba),
+                Reply::Code(code) => {
+                    ctx.copy_text(code);
+                    self.share.code_copied(&self.tr);
+                }
                 Reply::AttrOptions(options) => {
                     self.start_attr_menu = None;
                     if let Some(tree) = &mut self.tree {
@@ -406,7 +422,12 @@ impl App {
             Tab::Numbers => true,
         };
         // Картинки ещё скачиваются: для снимка ждём и их.
-        let tree_ready = tree_ready && !self.art.busy() && self.start_search.is_none() && self.search.settled(self.config.settled());
+        let tree_ready = tree_ready
+            && !self.art.busy()
+            && self.start_search.is_none()
+            && self.search.settled(self.config.settled())
+            && self.start_share.is_none()
+            && self.share.settled();
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -465,6 +486,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22))).show(ui, |ui| self.center(ui));
         self.tree_window(&ctx);
         self.search_window(&ctx);
+        self.share_window(&ctx);
     }
 }
 
@@ -560,6 +582,28 @@ impl App {
         }
     }
 
+    /// Окно «Поделиться»: карточка билда и его код.
+    fn share_window(&mut self, ctx: &egui::Context) {
+        if !self.share.open {
+            return;
+        }
+        let Some((summary, demo)) = &self.build else { return };
+        let (name, class_line) = build_title(&self.tr, summary, *demo);
+        let sources = crate::share_view::Sources {
+            tr: &self.tr,
+            name: &name,
+            class_line: &class_line,
+            summary,
+            overview: self.overview.data(),
+            class_art: self.overview.art(),
+            tree: self.tree.as_ref(),
+        };
+        let wish = self.share.ui(ctx, &mut self.art, &sources);
+        if wish.code {
+            self.worker.send(Cmd::ExportCode);
+        }
+    }
+
     /// Окно общего поиска и переход по выбранной находке.
     fn search_window(&mut self, ctx: &egui::Context) {
         if !self.search.open {
@@ -585,6 +629,7 @@ impl App {
         match hit {
             Hit::Tab(tab) => self.tab = tab,
             Hit::OpenCode => self.import_open = true,
+            Hit::Share => self.share.show(),
             Hit::Undo | Hit::Redo => {
                 self.busy = true;
                 self.worker.send(if hit == Hit::Undo { Cmd::Undo } else { Cmd::Redo });
@@ -739,6 +784,9 @@ impl App {
                     if arrow_button(ui, self.undo.is_some() && !self.busy, false, &hint) {
                         self.busy = true;
                         self.worker.send(Cmd::Undo);
+                    }
+                    if share_button(ui, self.tr.t("share.title")) {
+                        self.share.show();
                     }
                     if search_button(ui, &format!("{} (Ctrl+K)", self.tr.t("search.open"))) {
                         self.search.show("");
@@ -1053,6 +1101,42 @@ impl App {
             });
         });
     }
+}
+
+/// Название билда и строка «класс, уровень» для шапки и карточки.
+fn build_title(tr: &Tr, s: &Summary, demo: bool) -> (String, String) {
+    let name = if demo {
+        tr.t("app.example")
+    } else if s.name.is_empty() {
+        tr.t("app.from_code")
+    } else {
+        &s.name
+    };
+    let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
+        tr.name(&s.class).to_owned()
+    } else {
+        format!("{}, {}", tr.name(&s.ascendancy), tr.name(&s.class))
+    };
+    (name.to_owned(), tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]))
+}
+
+/// Кнопка «Поделиться»: лоток со стрелкой вверх. Возвращает, нажата ли она.
+fn share_button(ui: &mut egui::Ui, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
+    }
+    let stroke = Stroke::new(1.6, if response.hovered() { INK } else { MID });
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + egui::vec2(x, y);
+    painter.line_segment([at(0.0, -7.0), at(0.0, 2.5)], stroke);
+    painter.line_segment([at(-3.6, -3.4), at(0.0, -7.0)], stroke);
+    painter.line_segment([at(3.6, -3.4), at(0.0, -7.0)], stroke);
+    painter.add(egui::Shape::line(vec![at(-6.0, 0.5), at(-6.0, 6.5), at(6.0, 6.5), at(6.0, 0.5)], stroke));
+    response.clicked()
 }
 
 /// Кнопка с лупой: открывает общий поиск. Возвращает, нажата ли она.

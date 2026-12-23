@@ -20,6 +20,7 @@ mod items_view;
 mod overview_view;
 mod paths;
 mod search_view;
+mod share_view;
 mod tree_view;
 mod ui;
 mod worker;
@@ -77,6 +78,11 @@ fn main() -> Result<()> {
             }
             "--view-back" => start.view_back = true,
             "--undo" => start.undo = true,
+            "--share" => start.share = true,
+            "--share-save" => {
+                start.share = true;
+                start.share_save = true;
+            }
             "--attr-menu" => {
                 let Some(id) = it.next().and_then(|id| id.parse().ok()) else { bail!("--attr-menu needs a node number") };
                 start.attr_menu = Some(id);

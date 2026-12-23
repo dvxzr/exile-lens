@@ -16,6 +16,7 @@ use crate::ui::{Tab, DIM, FIELD, INK, LINE, MID, PANEL};
 pub enum Hit {
     Tab(Tab),
     OpenCode,
+    Share,
     Undo,
     Redo,
     /// Открыть вещь в этом слоте.
@@ -128,7 +129,12 @@ impl SearchView {
                 out.push(Entry { title: tr.t(name).to_owned(), sub: String::new(), group: "search.g_screen", hit: Hit::Tab(tab), rank });
             }
         }
-        let actions = [(true, "import.open", Hit::OpenCode), (src.undo, "undo.do", Hit::Undo), (src.redo, "redo.do", Hit::Redo)];
+        let actions = [
+            (true, "import.open", Hit::OpenCode),
+            (true, "share.title", Hit::Share),
+            (src.undo, "undo.do", Hit::Undo),
+            (src.redo, "redo.do", Hit::Redo),
+        ];
         for (possible, name, hit) in actions {
             if let Some(rank) = rank(tr.t(name), "", &words).filter(|_| possible) {
                 out.push(Entry { title: tr.t(name).to_owned(), sub: String::new(), group: "search.g_action", hit, rank });

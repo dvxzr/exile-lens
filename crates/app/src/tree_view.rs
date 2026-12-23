@@ -218,6 +218,43 @@ impl TreeView {
             .map(|n| Found { id: n.id, name: &n.name, stats: &n.stats, kind: n.kind, taken: self.taken.contains(&n.id) })
     }
 
+    pub fn used(&self) -> u32 {
+        self.used
+    }
+
+    /// Рисует взятую часть дерева в заданном прямоугольнике: для карточки билда.
+    pub fn paint_mini(&self, painter: &egui::Painter, rect: Rect) {
+        let taken: Vec<&Node> = self.nodes.iter().filter(|n| self.taken.contains(&n.id) && self.visible(n)).collect();
+        if taken.is_empty() {
+            return;
+        }
+        let min = taken.iter().fold(Vec2::splat(f32::MAX), |m, n| m.min(n.pos));
+        let max = taken.iter().fold(Vec2::splat(f32::MIN), |m, n| m.max(n.pos));
+        let size = (max - min).max(Vec2::splat(1.0));
+        let zoom = (rect.width() / size.x).min(rect.height() / size.y);
+        let middle = (min + max) / 2.0;
+        let place = |p: Vec2| rect.center() + (p - middle) * zoom;
+        // Соседние узлы вокруг билда видны бледно: понятно, в какой части дерева он растёт.
+        for n in self.nodes.iter().filter(|n| self.visible(n) && !self.taken.contains(&n.id)) {
+            let p = place(n.pos);
+            if rect.expand(8.0).contains(p) {
+                painter.circle_filled(p, 0.9, Color32::from_rgb(0x2c, 0x2c, 0x31));
+            }
+        }
+        for e in self.edges.iter().filter(|e| self.taken.contains(&self.nodes[e.a].id) && self.taken.contains(&self.nodes[e.b].id)) {
+            let points: Vec<Pos2> = e.points.iter().map(|p| place(*p)).collect();
+            painter.add(egui::Shape::line(points, Stroke::new(1.3, TAKEN)));
+        }
+        for n in taken {
+            let r = match n.kind {
+                NodeKind::Keystone => 3.6,
+                NodeKind::Notable | NodeKind::Socket => 2.8,
+                _ => 1.5,
+            };
+            painter.circle_filled(place(n.pos), r, if n.kind == NodeKind::Socket { JEWEL } else { INK });
+        }
+    }
+
     /// Плавно подводит вид к узлу и обводит его.
     pub fn focus(&mut self, id: u32) {
         if let Some(n) = self.index.get(&id).map(|i| &self.nodes[*i]) {

@@ -44,13 +44,16 @@ An open-source alternative to Path of Building: faster and easier to read.
 - Search with Ctrl+K: one field finds a screen, an action, a skill, an item, a tree node, a combat
   condition or a calculation number and takes you there. A tree node is brought into view and
   circled. You can search in the chosen language and in English.
+- Sharing: a card of the build in one picture (class art, damage, pools, resistances, gear and
+  the taken part of the tree) that can be copied to the clipboard or saved to the Pictures
+  folder, and the build code in one click.
 - Combat conditions: out of PoB's 571 settings only those relevant to the build are shown. Each
   switch says what it will change, and the strongest ones come first.
 - Crafting your own item: a base, up to three prefixes and three suffixes, the tier of each from
   T1 and the position of the value within its range. Every property says what it will give; one
   button fills the item for damage.
 
-Not there yet: the radius of a jewel drawn on the tree, notes and a share card.
+Not there yet: the radius of a jewel drawn on the tree and notes.
 
 ## Languages
 
@@ -106,6 +109,7 @@ and after `cargo clean`.
 | `--view <code or file>`, `--view-back` | for a screenshot: open someone else's build for viewing, return to your own right away |
 | `--undo` | for a screenshot: undo the first change to the build, for example after `--take` |
 | `--attr-menu <node>` | for a screenshot: open the options of a taken attribute node |
+| `--share`, `--share-save` | for a screenshot: open the share window, save the build card (folder from `EXILE_LENS_SHARE_DIR`, by default Pictures) |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |
 | `--conditions`, `--switch <setting>` | for a screenshot: open combat conditions, turn a switch on |

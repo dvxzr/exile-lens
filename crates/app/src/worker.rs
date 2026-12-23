@@ -26,6 +26,8 @@ pub enum Cmd {
     SetAttr(u32, u32),
     /// Поставить одну характеристику всем взятым узлам характеристик.
     SetAttrAll(u8),
+    /// Код текущего билда, чтобы поделиться им.
+    ExportCode,
     /// Отменить последнее изменение билда.
     Undo,
     /// Вернуть отменённое изменение.
@@ -107,6 +109,8 @@ pub enum Reply {
     Art(u32, u32, Vec<u8>),
     Suggestions(Box<Suggestions>),
     AttrOptions(Box<AttrOptions>),
+    /// Код текущего билда.
+    Code(String),
     CraftBases(String, Vec<CraftBase>),
     Crafted {
         slot: String,
@@ -264,6 +268,7 @@ impl Worker {
                             });
                             send(Reply::History(history.undo_kind(), history.redo_kind()));
                         }
+                        Cmd::ExportCode => send(engine.export_code().map_or_else(&fail, Reply::Code)),
                         Cmd::AttrDefault(attr) => send(match engine.set_attribute_default(attr) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
