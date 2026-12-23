@@ -395,5 +395,4 @@ slot.flask1 = Frasco de vida
 slot.flask2 = Frasco de maná
 slot.charm = Amuleto de cinturón
 ov.flasks = Frascos y talismanes
-ov.set1 = Conjunto de armas I
-ov.set2 = Conjunto de armas II
+ov.weapons = Conjunto de armas

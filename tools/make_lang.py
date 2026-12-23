@@ -399,8 +399,7 @@ T = {
 "slot.flask2": ["Mana flask", "Фласка мани", "Фласка маны", "Flasque de mana", "Manafläschchen", "Frasco de maná", "Frasco de mana", "マナフラスコ", "마나 플라스크", "ขวดมานา", "魔力药剂", "魔力藥劑"],
 "slot.charm": ["Charm", "Оберіг", "Оберег", "Charme", "Talisman", "Amuleto de cinturón", "Talismã", "チャーム", "호신부", "ชาร์ม", "护符", "護符"],
 "ov.flasks": ["Flasks and charms", "Фласки й обереги", "Фласки и обереги", "Flasques et charmes", "Fläschchen und Talismane", "Frascos y talismanes", "Frascos e talismãs", "フラスコとチャーム", "플라스크와 호신부", "ขวดและชาร์ม", "药剂与护符", "藥劑與護符"],
-"ov.set1": ["Weapon set I", "Набір зброї I", "Набор оружия I", "Ensemble d'armes I", "Waffensatz I", "Conjunto de armas I", "Conjunto de armas I", "武器セットI", "무기 세트 I", "ชุดอาวุธ I", "武器组 I", "武器組 I"],
-"ov.set2": ["Weapon set II", "Набір зброї II", "Набор оружия II", "Ensemble d'armes II", "Waffensatz II", "Conjunto de armas II", "Conjunto de armas II", "武器セットII", "무기 세트 II", "ชุดอาวุธ II", "武器组 II", "武器組 II"],
+"ov.weapons": ["Weapon set", "Набір зброї", "Набор оружия", "Ensemble d'armes", "Waffensatz", "Conjunto de armas", "Conjunto de armas", "武器セット", "무기 세트", "ชุดอาวุธ", "武器组", "武器組"],
 }
 out = os.path.join(os.path.dirname(__file__), "..", "crates", "app", "assets", "lang")
 for i, code in enumerate(L):

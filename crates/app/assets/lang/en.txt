@@ -395,5 +395,4 @@ slot.flask1 = Life flask
 slot.flask2 = Mana flask
 slot.charm = Charm
 ov.flasks = Flasks and charms
-ov.set1 = Weapon set I
-ov.set2 = Weapon set II
+ov.weapons = Weapon set

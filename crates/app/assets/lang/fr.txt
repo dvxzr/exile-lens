@@ -395,5 +395,4 @@ slot.flask1 = Flasque de vie
 slot.flask2 = Flasque de mana
 slot.charm = Charme
 ov.flasks = Flasques et charmes
-ov.set1 = Ensemble d'armes I
-ov.set2 = Ensemble d'armes II
+ov.weapons = Ensemble d'armes

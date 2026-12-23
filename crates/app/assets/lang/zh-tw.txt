@@ -395,5 +395,4 @@ slot.flask1 = 生命藥劑
 slot.flask2 = 魔力藥劑
 slot.charm = 護符
 ov.flasks = 藥劑與護符
-ov.set1 = 武器組 I
-ov.set2 = 武器組 II
+ov.weapons = 武器組

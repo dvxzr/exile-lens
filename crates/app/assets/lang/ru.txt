@@ -395,5 +395,4 @@ slot.flask1 = Фласка здоровья
 slot.flask2 = Фласка маны
 slot.charm = Оберег
 ov.flasks = Фласки и обереги
-ov.set1 = Набор оружия I
-ov.set2 = Набор оружия II
+ov.weapons = Набор оружия

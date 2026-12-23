@@ -8,6 +8,7 @@ use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
 use crate::ui::{caps, card, display, BG, DIM, EDGE, FIELD, INK, LINE, MID, UP, WARN};
+use crate::widgets::{glow, segmented};
 
 const TILE: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
@@ -289,21 +290,13 @@ fn gear(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slots: &[SlotInfo], second_se
             caps(ui, tr.t("ov.gear"));
             let worn = slots.iter().filter(|s| s.item.is_some()).count();
             ui.label(RichText::new(worn.to_string()).size(11.5).color(DIM));
+            // Наборы оружия: в игре между ними переключаются на ходу.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                segmented(ui, "weapon-set", second_set, &[(false, "I"), (true, "II")]);
+                ui.label(RichText::new(tr.t("ov.weapons")).size(12.5).color(DIM));
+            });
         });
-        ui.add_space(4.0);
-        // Наборы оружия: в игре между ними переключаются на ходу.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (label, second) in [("I", false), ("II", true)] {
-                let chosen = *second_set == second;
-                let text = RichText::new(label).size(12.0).color(if chosen { INK } else { DIM });
-                let button = egui::Button::new(text).selected(chosen).min_size(Vec2::new(48.0, 22.0)).corner_radius(6.0);
-                if ui.add(button).on_hover_text(tr.t(if second { "ov.set2" } else { "ov.set1" })).clicked() {
-                    *second_set = second;
-                }
-            }
-        });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
 
         let width = ui.available_width();
         // Три широкие колонки и две узкие между ними.
@@ -346,7 +339,7 @@ fn gear(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slots: &[SlotInfo], second_se
 
         // Фласки высокие, обереги квадратные. Оберегов столько, сколько надето.
         let flasks: Vec<&SlotInfo> = ["Flask 1", "Flask 2"].iter().filter_map(|n| find(n)).collect();
-        let charms: Vec<&SlotInfo> = slots.iter().filter(|s| s.slot.starts_with("Charm ") && s.item.is_some()).collect();
+        let charms: Vec<&SlotInfo> = slots.iter().filter(|s| s.slot.starts_with("Charm ")).collect();
         if !flasks.is_empty() {
             ui.add_space(12.0);
             caps(ui, tr.t("ov.flasks"));
@@ -424,6 +417,11 @@ fn slot_card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, rect: R
         BG
     };
     ui.painter().rect_filled(rect, 8.0, fill);
+    if let Some(color) = tint {
+        // Снизу плитка чуть светится цветом редкости.
+        let low = Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - rect.height().min(90.0)), rect.max).shrink(1.0);
+        glow(ui.painter(), low, 7.0, Color32::TRANSPARENT, color.gamma_multiply(if hovered { 0.2 } else { 0.11 }));
+    }
     ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     let painter = ui.painter_at(rect.shrink(3.0));
     match &slot.item {
@@ -517,8 +515,16 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, w
                                 let name = RichText::new(tr.name(&s.name)).variation("wght", if s.main { 500.0 } else { 400.0 });
                                 ui.add(egui::Label::new(name).truncate());
                                 if !s.supports.is_empty() {
+                                    // Камни поддержки значками: названия видны при наведении.
                                     let list = s.supports.iter().map(|g| tr.name(g)).collect::<Vec<_>>().join(", ");
-                                    ui.add(egui::Label::new(RichText::new(list).size(13.0).color(DIM)).truncate());
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        for gem in &s.supports {
+                                            art.gem(ui, gem, 18.0);
+                                        }
+                                    })
+                                    .response
+                                    .on_hover_text(list);
                                 }
                             });
                         });

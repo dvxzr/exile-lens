@@ -6,7 +6,8 @@ use exile_lens_engine::{SkillGroup, Skills, SupportOption};
 use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
-use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
+use crate::ui::{caps, card, display, DIM, EDGE, FIELD, INK, LINE, MID, PANEL, UP, WARN};
+use crate::widgets::{pill, toggle, CHOSEN, HOVER};
 
 /// Сколько вариантов камней показывать сразу. Остальные находятся поиском.
 const SHOWN: usize = 14;
@@ -122,45 +123,51 @@ impl SkillsView {
             .show_separator_line(false)
             .frame(Frame::new().inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 0 }))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("sk-groups").show(ui, |ui| {
-                    for group in &data.groups {
-                        let chosen = group.index == self.selected;
-                        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), egui::Sense::click());
-                        if chosen || response.hovered() {
-                            let fill = if chosen { Color32::from_rgb(0x1f, 0x1f, 0x22) } else { Color32::from_rgb(0x16, 0x16, 0x18) };
-                            ui.painter().rect_filled(rect, 8.0, fill);
-                        }
-                        let mut row = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(rect.shrink2(Vec2::new(10.0, 7.0)))
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                        );
-                        art.gem(&mut row, &group.name, 36.0);
-                        row.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            let name = if group.name.is_empty() { tr.t("sk.empty_group") } else { tr.name(&group.name) };
-                            ui.add(egui::Label::new(RichText::new(name).color(INK).variation("wght", 500.0)).truncate().selectable(false));
-                            let supports = group.gems.iter().filter(|g| g.support).count();
-                            let mut sub = tr.f("sk.supports", &[("n", &supports.to_string())]);
-                            if group.main {
-                                sub = format!("{} · {sub}", tr.t("sk.main"));
+                card().inner_margin(Margin::same(6)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical().id_salt("sk-groups").show(ui, |ui| {
+                        for group in &data.groups {
+                            let chosen = group.index == self.selected;
+                            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), egui::Sense::click());
+                            if chosen || response.hovered() {
+                                let fill = if chosen { CHOSEN } else { HOVER };
+                                ui.painter().rect_filled(rect, 8.0, fill);
                             }
-                            ui.add(
-                                egui::Label::new(RichText::new(sub).size(13.0).color(if group.main { UP } else { DIM }))
-                                    .truncate()
-                                    .selectable(false),
+                            let mut row = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(rect.shrink2(Vec2::new(10.0, 7.0)))
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
                             );
-                        });
-                        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            select = Some(group.index);
+                            art.gem(&mut row, &group.name, 36.0);
+                            row.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                let name = if group.name.is_empty() { tr.t("sk.empty_group") } else { tr.name(&group.name) };
+                                ui.add(
+                                    egui::Label::new(RichText::new(name).color(INK).variation("wght", 500.0)).truncate().selectable(false),
+                                );
+                                let supports = group.gems.iter().filter(|g| g.support).count();
+                                let mut sub = tr.f("sk.supports", &[("n", &supports.to_string())]);
+                                if group.main {
+                                    sub = format!("{} · {sub}", tr.t("sk.main"));
+                                }
+                                ui.add(
+                                    egui::Label::new(RichText::new(sub).size(13.0).color(if group.main { UP } else { DIM }))
+                                        .truncate()
+                                        .selectable(false),
+                                );
+                            });
+                            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                select = Some(group.index);
+                            }
+                            ui.add_space(2.0);
                         }
-                        ui.add_space(2.0);
-                    }
-                    ui.add_space(8.0);
-                    if ui.add_enabled(!busy, egui::Button::new(tr.t("sk.add_skill"))).clicked() {
-                        pick = true;
-                    }
+                    });
                 });
+                ui.add_space(8.0);
+                let add = egui::Button::new(tr.t("sk.add_skill")).min_size(Vec2::new(ui.available_width(), 34.0)).corner_radius(10.0);
+                if ui.add_enabled(!busy, add).clicked() {
+                    pick = true;
+                }
             });
 
         let group = data.groups.iter().find(|g| g.index == self.selected);
@@ -170,11 +177,20 @@ impl SkillsView {
                 ui.label(RichText::new(tr.t("sk.no_groups")).color(DIM));
                 return;
             };
-            header(ui, tr, art, group, busy, &mut self.confirm, &mut wish);
-            ui.add_space(14.0);
-            gems(ui, tr, art, group, busy, &mut wish);
-            ui.add_space(22.0);
-            supports(ui, tr, art, group, busy, &mut self.search, self.options.as_ref(), &mut wish);
+            card().inner_margin(Margin::same(16)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                header(ui, tr, art, group, busy, &mut self.confirm, &mut wish);
+            });
+            ui.add_space(12.0);
+            card().inner_margin(Margin { left: 16, right: 16, top: 14, bottom: 6 }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                gems(ui, tr, art, group, busy, &mut wish);
+            });
+            ui.add_space(12.0);
+            card().inner_margin(Margin { left: 16, right: 16, top: 14, bottom: 10 }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                supports(ui, tr, art, group, busy, &mut self.search, self.options.as_ref(), &mut wish);
+            });
             ui.add_space(20.0);
         });
 
@@ -217,7 +233,7 @@ fn header(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, group: &SkillGroup, busy: b
                     *confirm = Some(group.index);
                 }
                 if group.main {
-                    ui.label(RichText::new(tr.t("sk.main")).size(13.0).color(UP));
+                    pill(ui, tr.t("sk.main"), UP);
                 } else if ui.add_enabled(!busy, egui::Button::new(tr.t("sk.make_main"))).clicked() {
                     wish.main = Some(group.index);
                 }
@@ -239,14 +255,14 @@ fn supports(
     wish: &mut Wish,
 ) {
     {
-        ui.label(RichText::new(tr.t("sk.add_support")).size(17.0).variation("wght", 500.0));
+        caps(ui, tr.t("sk.add_support"));
         ui.add_space(4.0);
         ui.add(
             egui::TextEdit::singleline(search)
                 .hint_text(tr.t("sk.search"))
-                .desired_width(380.0)
-                .background_color(FIELD)
-                .margin(Margin::symmetric(10, 7)),
+                .desired_width(f32::INFINITY)
+                .background_color(crate::ui::BG)
+                .margin(Margin::symmetric(12, 8)),
         );
         ui.add_space(6.0);
         let Some((_, options)) = options.filter(|o| o.0 == group.index) else {
@@ -262,10 +278,11 @@ fn supports(
             ui.label(RichText::new(tr.t("sk.none")).color(DIM));
             return;
         }
-        for option in found.iter().take(SHOWN) {
+        let shown = found.len().min(SHOWN);
+        for (i, option) in found.iter().take(SHOWN).enumerate() {
             let (text, color) = gain_text(&option.changes, tr);
             let controls = Controls { button: Some(tr.t("sk.add")), ..Default::default() };
-            if gem_row(ui, tr, art, &option.name, &text, color, &controls, busy).clicked {
+            if gem_row(ui, tr, art, &option.name, &text, color, &controls, busy, i + 1 < shown).clicked {
                 wish.add_support = Some((group.index, option.name.clone()));
             }
         }
@@ -361,9 +378,10 @@ fn gain_text(list: &[exile_lens_engine::StatChange], tr: &Tr) -> (String, Color3
 
 /// Камни группы: активное умение и поддержки с их вкладом.
 fn gems(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, group: &SkillGroup, busy: bool, wish: &mut Wish) {
-    ui.label(RichText::new(tr.t("sk.gems")).size(17.0).variation("wght", 500.0));
+    caps(ui, tr.t("sk.gems"));
     ui.add_space(2.0);
-    for gem in &group.gems {
+    let count = group.gems.len();
+    for (i, gem) in group.gems.iter().enumerate() {
         let (text, color) = if !gem.enabled {
             (tr.t("sk.off").to_owned(), DIM)
         } else if gem.support {
@@ -378,7 +396,7 @@ fn gems(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, group: &SkillGroup, busy: boo
             enabled: Some(gem.enabled),
             button: gem.support.then(|| tr.t("sk.remove")),
         };
-        let asked = gem_row(ui, tr, art, &gem.name, &text, color, &controls, busy);
+        let asked = gem_row(ui, tr, art, &gem.name, &text, color, &controls, busy, i + 1 < count);
         if asked.clicked {
             wish.remove_gem = Some((group.index, gem.slot));
         }
@@ -431,14 +449,24 @@ fn stepper(ui: &mut egui::Ui, label: &str, value: u32, min: u32, max: u32, step:
 
 /// Строка камня: картинка, название, вклад и то, что в камне можно менять.
 #[allow(clippy::too_many_arguments)]
-fn gem_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, name: &str, text: &str, color: Color32, controls: &Controls, busy: bool) -> Asked {
+fn gem_row(
+    ui: &mut egui::Ui,
+    tr: &Tr,
+    art: &mut Art,
+    name: &str,
+    text: &str,
+    color: Color32,
+    controls: &Controls,
+    busy: bool,
+    line_below: bool,
+) -> Asked {
     let mut asked = Asked::default();
     let on = controls.enabled.unwrap_or(true);
     ui.add_space(5.0);
     ui.horizontal(|ui| {
         if let Some(mut enabled) = controls.enabled {
             let hint = tr.t(if enabled { "sk.turn_off" } else { "sk.turn_on" });
-            if ui.add_enabled(!busy, egui::Checkbox::without_text(&mut enabled)).on_hover_text(hint).changed() {
+            if ui.add_enabled_ui(!busy, |ui| toggle(ui, &mut enabled)).inner.on_hover_text(hint).changed() {
                 asked.enabled = Some(enabled);
             }
         }
@@ -468,7 +496,9 @@ fn gem_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, name: &str, text: &str, co
         });
     });
     ui.add_space(5.0);
-    let line = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover()).0;
-    ui.painter().rect_filled(line, 0.0, LINE);
+    if line_below {
+        let line = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover()).0;
+        ui.painter().rect_filled(line, 0.0, EDGE);
+    }
     asked
 }

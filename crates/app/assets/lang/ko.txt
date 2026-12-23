@@ -395,5 +395,4 @@ slot.flask1 = 생명력 플라스크
 slot.flask2 = 마나 플라스크
 slot.charm = 호신부
 ov.flasks = 플라스크와 호신부
-ov.set1 = 무기 세트 I
-ov.set2 = 무기 세트 II
+ov.weapons = 무기 세트

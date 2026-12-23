@@ -395,5 +395,4 @@ slot.flask1 = ライフフラスコ
 slot.flask2 = マナフラスコ
 slot.charm = チャーム
 ov.flasks = フラスコとチャーム
-ov.set1 = 武器セットI
-ov.set2 = 武器セットII
+ov.weapons = 武器セット

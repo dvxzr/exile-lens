@@ -8,6 +8,7 @@ use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{card, rarity, slot_key};
 use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
+use crate::widgets::hairline;
 
 const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
 /// Цвет другого билда во всём экране.
@@ -161,7 +162,7 @@ impl CompareView {
         let cards = &self.cards;
         let other_art = self.other_art.as_ref();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(1000.0));
+            ui.set_max_width((ui.available_width() - 12.0).min(1000.0));
             landing(ui, 0);
             let width = ui.available_width();
             let side = ((width - 300.0) / 2.0 - 16.0).max(200.0);
@@ -224,29 +225,50 @@ impl CompareView {
                 ui.label(RichText::new(tr.t("cmp.path_sub")).color(DIM));
                 ui.add_space(8.0);
                 let max = c.steps.iter().map(|s| s.dps).fold(c.mine.dps(), f64::max).max(1.0);
-                path_row(ui, tr, None, tr.t("cmp.now").to_owned(), String::new(), None, c.mine.dps(), c.mine.dps(), max, busy, &mut wish);
-                let mut before = c.mine.dps();
-                for (i, s) in c.steps.iter().enumerate() {
-                    let (title, sub, color) = step_title(tr, c, s);
-                    path_row(ui, tr, Some((i + 1, s)), title, sub, color, before, s.dps, max, busy, &mut wish);
-                    before = s.dps;
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(tr.t("cmp.take_all"))).clicked() {
-                        wish.take = Some("all".into());
+                crate::ui::card().inner_margin(Margin { left: 12, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    path_row(
+                        ui,
+                        tr,
+                        None,
+                        tr.t("cmp.now").to_owned(),
+                        String::new(),
+                        None,
+                        c.mine.dps(),
+                        c.mine.dps(),
+                        max,
+                        busy,
+                        &mut wish,
+                    );
+                    let mut before = c.mine.dps();
+                    for (i, s) in c.steps.iter().enumerate() {
+                        let (title, sub, color) = step_title(tr, c, s);
+                        hairline(ui);
+                        path_row(ui, tr, Some((i + 1, s)), title, sub, color, before, s.dps, max, busy, &mut wish);
+                        before = s.dps;
                     }
-                    if !c.residual.is_empty() {
-                        ui.label(RichText::new(tr.t("cmp.residual")).size(13.0).color(DIM));
-                    }
+                    hairline(ui);
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!busy, egui::Button::new(tr.t("cmp.take_all"))).clicked() {
+                            wish.take = Some("all".into());
+                        }
+                        if !c.residual.is_empty() {
+                            ui.label(RichText::new(tr.t("cmp.residual")).size(13.0).color(DIM));
+                        }
+                    });
                 });
             }
 
             landing(ui, 2);
             section(ui, tr.t("cmp.skills"));
             ui.columns(2, |cols| {
-                skills(&mut cols[0], tr, &c.mine);
-                skills(&mut cols[1], tr, &c.other);
+                for (col, side) in [&c.mine, &c.other].into_iter().enumerate() {
+                    crate::ui::card().show(&mut cols[col], |ui| {
+                        ui.set_width(ui.available_width());
+                        skills(ui, tr, side);
+                    });
+                }
             });
 
             landing(ui, 3);
@@ -268,8 +290,12 @@ impl CompareView {
             }
             ui.add_space(6.0);
             ui.columns(2, |cols| {
-                names(&mut cols[0], tr, "cmp.only_mine", &c.only_mine, INK);
-                names(&mut cols[1], tr, "cmp.only_other", &c.only_other, OTHER);
+                for (col, title, list, color) in [(0, "cmp.only_mine", &c.only_mine, INK), (1, "cmp.only_other", &c.only_other, OTHER)] {
+                    crate::ui::card().show(&mut cols[col], |ui| {
+                        ui.set_width(ui.available_width());
+                        names(ui, tr, title, list, color);
+                    });
+                }
             });
             ui.add_space(20.0);
         });
@@ -549,7 +575,7 @@ fn path_row(
     busy: bool,
     wish: &mut Wish,
 ) {
-    ui.separator();
+    ui.add_space(5.0);
     ui.horizontal(|ui| {
         ui.add_sized([22.0, 20.0], egui::Label::new(RichText::new(step.map_or(String::new(), |s| s.0.to_string())).color(DIM)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -598,6 +624,7 @@ fn path_row(
             });
         });
     });
+    ui.add_space(5.0);
 }
 
 fn item_card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &str, item: Option<&SideItem>) {

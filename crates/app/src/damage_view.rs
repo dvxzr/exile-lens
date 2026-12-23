@@ -1,13 +1,11 @@
 //! Экран «почему такой урон»: цепочка от базы умения до урона в секунду и источники множителей.
 
-use eframe::egui::{self, Color32, Rect, RichText, Vec2};
+use eframe::egui::{self, RichText};
 use exile_lens_engine::{DamageBreakdown, DamageSource, Step, StepKind};
 
 use crate::i18n::Tr;
-use crate::ui::{display, DIM, INK, MID, UP, WARN};
-
-const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
-const BAR: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xcf);
+use crate::ui::{caps, card, DIM, INK, MID, UP, WARN};
+use crate::widgets::{hairline, meter, page_title, BAR};
 
 #[derive(Default)]
 pub struct DamageView {
@@ -47,28 +45,34 @@ impl DamageView {
             return ask;
         }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(880.0));
+            ui.set_max_width(ui.available_width().min(940.0));
             let title = tr.f("dmg.title", &[("skill", tr.name(&d.skill)), ("dps", &tr.num(d.combined_dps, 0))]);
-            ui.label(RichText::new(title).family(display()).size(22.0).variation("wght", 500.0));
-            ui.label(RichText::new(tr.t("dmg.sub")).color(DIM));
-            ui.add_space(14.0);
+            page_title(ui, &title, tr.t("dmg.sub"));
+            ui.add_space(12.0);
 
             let steps = d.steps();
             let max = steps.iter().map(|s| s.value).fold(1.0, f64::max);
-            for s in &steps {
-                step_row(ui, tr, d, s, max);
-            }
-            ui.add_space(26.0);
+            card().inner_margin(egui::Margin::symmetric(18, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (i, s) in steps.iter().enumerate() {
+                    if i > 0 {
+                        hairline(ui);
+                    }
+                    step_row(ui, tr, d, s, max, i + 1 == steps.len());
+                }
+            });
+            ui.add_space(22.0);
             ui.label(RichText::new(tr.t("src.title")).size(17.0).variation("wght", 500.0));
-            ui.add_space(6.0);
+            ui.add_space(4.0);
+            let speed: f64 = d.sources.speed.iter().map(|s| s.value).sum();
+            let crit: f64 = d.sources.crit.iter().map(|s| s.value).sum();
             ui.columns(2, |cols| {
                 sources(&mut cols[0], tr, &tr.f("src.inc", &[("sum", &signed(tr, d.inc))]), &d.sources.inc);
                 sources(&mut cols[0], tr, tr.t("src.more"), &d.sources.more);
-                let speed: f64 = d.sources.speed.iter().map(|s| s.value).sum();
                 sources(&mut cols[1], tr, &tr.f("src.speed", &[("sum", &signed(tr, speed))]), &d.sources.speed);
-                let crit: f64 = d.sources.crit.iter().map(|s| s.value).sum();
                 sources(&mut cols[1], tr, &tr.f("src.crit", &[("sum", &signed(tr, crit))]), &d.sources.crit);
             });
+            ui.add_space(20.0);
         });
         ask
     }
@@ -102,7 +106,7 @@ fn step_text(tr: &Tr, d: &DamageBreakdown, s: &Step) -> (String, String) {
     }
 }
 
-fn step_row(ui: &mut egui::Ui, tr: &Tr, d: &DamageBreakdown, s: &Step, max: f64) {
+fn step_row(ui: &mut egui::Ui, tr: &Tr, d: &DamageBreakdown, s: &Step, max: f64, last: bool) {
     let (title, detail) = step_text(tr, d, s);
     let change = match (s.factor, s.add) {
         (Some(f), _) => format!("×{}", tr.num(f, 2)),
@@ -110,63 +114,64 @@ fn step_row(ui: &mut egui::Ui, tr: &Tr, d: &DamageBreakdown, s: &Step, max: f64)
         _ => String::new(),
     };
     // Множитель меньше единицы забирает урон, его выделяем.
-    let change_color = if s.factor.is_some_and(|f| f < 1.0) { WARN } else { MID };
-    ui.separator();
+    let loss = s.factor.is_some_and(|f| f < 1.0);
+    ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Последняя строка и есть итог: её число крупнее.
+            let value =
+                RichText::new(tr.num(s.value, 0)).size(if last { 20.0 } else { 17.0 }).variation("wght", if last { 600.0 } else { 500.0 });
+            ui.add_sized([92.0, 24.0], egui::Label::new(value).halign(egui::Align::RIGHT));
+            let wide = (ui.available_width() * 0.34).clamp(120.0, 260.0);
+            meter(ui, wide, 24.0, 6.0, (s.value / max) as f32, if loss { WARN } else { BAR });
             ui.add_sized(
-                [86.0, 20.0],
-                egui::Label::new(RichText::new(tr.num(s.value, 0)).size(17.0).variation("wght", 500.0)).halign(egui::Align::RIGHT),
+                [70.0, 20.0],
+                egui::Label::new(RichText::new(change).color(if loss { WARN } else { MID })).halign(egui::Align::RIGHT),
             );
-            bar(ui, 220.0, (s.value / max) as f32, BAR);
-            ui.add_sized([70.0, 20.0], egui::Label::new(RichText::new(change).color(change_color)).halign(egui::Align::RIGHT));
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(title).color(INK));
+                ui.add(egui::Label::new(RichText::new(title).color(INK).variation("wght", 500.0)).truncate());
                 if !detail.is_empty() {
-                    ui.label(RichText::new(detail).size(13.0).color(DIM));
+                    ui.add(egui::Label::new(RichText::new(detail).size(13.0).color(DIM)).truncate());
                 }
             });
         });
     });
-}
-
-fn bar(ui: &mut egui::Ui, width: f32, share: f32, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 16.0), egui::Sense::hover());
-    let track = Rect::from_center_size(rect.center(), Vec2::new(width, 4.0));
-    ui.painter().rect_filled(track, 2.0, TRACK);
-    let fill = Rect::from_min_size(track.min, Vec2::new(width * share.clamp(0.0, 1.0), 4.0));
-    ui.painter().rect_filled(fill, 2.0, color);
+    ui.add_space(6.0);
 }
 
 fn sources(ui: &mut egui::Ui, tr: &Tr, title: &str, list: &[DamageSource]) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(title).color(INK));
-    if list.is_empty() {
-        ui.label(RichText::new(tr.t("src.none")).size(13.0).color(DIM));
-        return;
-    }
-    let max = list.iter().map(|s| s.value.abs()).fold(1e-9, f64::max);
-    for s in list {
-        let kind = tr.t(match s.kind.as_str() {
-            "tree" => "src.tree",
-            "item" => "src.item",
-            "skill" => "src.skill",
-            _ => "src.other",
-        });
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let color = if s.value < 0.0 { WARN } else { UP };
-                ui.add_sized(
-                    [58.0, 18.0],
-                    egui::Label::new(RichText::new(format!("{}%", signed(tr, s.value))).color(color)).halign(egui::Align::RIGHT),
-                );
-                bar(ui, 90.0, (s.value.abs() / max) as f32, BAR);
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(tr.name(&s.label)).color(MID));
-                    ui.label(RichText::new(kind).size(13.0).color(DIM));
+    ui.add_space(8.0);
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        caps(ui, title);
+        ui.add_space(4.0);
+        if list.is_empty() {
+            ui.label(RichText::new(tr.t("src.none")).size(13.0).color(DIM));
+            return;
+        }
+        let max = list.iter().map(|s| s.value.abs()).fold(1e-9, f64::max);
+        for s in list {
+            let kind = tr.t(match s.kind.as_str() {
+                "tree" => "src.tree",
+                "item" => "src.item",
+                "skill" => "src.skill",
+                _ => "src.other",
+            });
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let color = if s.value < 0.0 { WARN } else { UP };
+                    ui.add_sized(
+                        [58.0, 18.0],
+                        egui::Label::new(RichText::new(format!("{}%", signed(tr, s.value))).color(color)).halign(egui::Align::RIGHT),
+                    );
+                    meter(ui, 84.0, 16.0, 4.0, (s.value.abs() / max) as f32, if s.value < 0.0 { WARN } else { BAR });
+                    ui.label(RichText::new(kind).size(12.5).color(DIM));
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(tr.name(&s.label)).color(INK)).truncate());
+                    });
                 });
             });
-        });
-    }
+        }
+    });
 }

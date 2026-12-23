@@ -395,5 +395,4 @@ slot.flask1 = Lebensfläschchen
 slot.flask2 = Manafläschchen
 slot.charm = Talisman
 ov.flasks = Fläschchen und Talismane
-ov.set1 = Waffensatz I
-ov.set2 = Waffensatz II
+ov.weapons = Waffensatz

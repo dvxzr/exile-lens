@@ -395,5 +395,4 @@ slot.flask1 = ขวดพลังชีวิต
 slot.flask2 = ขวดมานา
 slot.charm = ชาร์ม
 ov.flasks = ขวดและชาร์ม
-ov.set1 = ชุดอาวุธ I
-ov.set2 = ชุดอาวุธ II
+ov.weapons = ชุดอาวุธ

@@ -1,13 +1,14 @@
 //! Экран вещей: слоты, карточка с вкладом каждой строки и примерка вещи из текста.
 
-use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
+use eframe::egui::{self, Color32, Frame, Margin, RichText};
 use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
 
 use crate::art::{unique_name, Art};
 use crate::craft_view::{self, CraftPanel};
 use crate::gains::{changes, totals};
 use crate::i18n::Tr;
-use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
+use crate::ui::{caps, display, DIM, FIELD, INK, MID, UP, WARN};
+use crate::widgets::{card_title, glow, hairline, segmented, CHOSEN, HOVER};
 
 /// Что экран просит у движка после кадра.
 #[derive(Default)]
@@ -166,17 +167,20 @@ impl ItemsView {
             .show_separator_line(false)
             .frame(Frame::new().inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 0 }))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("slots").show(ui, |ui| match &self.slots {
-                    None => {
-                        ui.label(RichText::new(tr.t("items.loading")).color(DIM));
-                    }
-                    Some(slots) => {
-                        for s in slots {
-                            if slot_row(ui, tr, art, s, s.slot == self.selected) {
-                                pick = Some(s.slot.clone());
+                crate::ui::card().inner_margin(Margin::same(6)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical().id_salt("slots").show(ui, |ui| match &self.slots {
+                        None => {
+                            ui.label(RichText::new(tr.t("items.loading")).color(DIM));
+                        }
+                        Some(slots) => {
+                            for s in slots {
+                                if slot_row(ui, tr, art, s, s.slot == self.selected) {
+                                    pick = Some(s.slot.clone());
+                                }
                             }
                         }
-                    }
+                    });
                 });
             });
         if let Some(slot) = pick.filter(|s| *s != self.selected) {
@@ -188,31 +192,38 @@ impl ItemsView {
         }
 
         egui::ScrollArea::vertical().id_salt("card").auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(640.0));
-            ui.horizontal(|ui| {
-                for (mode, key) in [(false, "items.mode_worn"), (true, "items.mode_craft")] {
-                    if ui.selectable_label(self.craft_mode == mode, tr.t(key)).clicked() {
-                        self.craft_mode = mode;
-                    }
-                }
-            });
-            ui.add_space(10.0);
+            ui.set_max_width(ui.available_width().min(680.0));
+            segmented(ui, "item-mode", &mut self.craft_mode, &[(false, tr.t("items.mode_worn")), (true, tr.t("items.mode_craft"))]);
+            ui.add_space(8.0);
             if self.craft_mode {
-                wish.craft = self.craft.ui(ui, tr, art, &self.selected, busy);
+                crate::ui::card().inner_margin(Margin::same(18)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    wish.craft = self.craft.ui(ui, tr, art, &self.selected, busy);
+                });
                 ui.add_space(20.0);
                 return;
             }
-            match &self.detail {
-                None => {
-                    ui.label(RichText::new(tr.t("items.loading")).color(DIM));
+            // Карточка вещи слегка подсвечена сверху цветом её редкости.
+            let tint = self.detail.as_ref().filter(|d| !d.empty).map(|d| rarity(&d.rarity).1);
+            crate::ui::card().inner_margin(Margin::same(18)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if let Some(color) = tint {
+                    let outer = ui.max_rect().expand(17.0);
+                    let top = egui::Rect::from_min_size(outer.min, egui::vec2(outer.width(), 150.0));
+                    glow(ui.painter(), top, 11.0, color.gamma_multiply(0.13), Color32::TRANSPARENT);
                 }
-                Some(d) if d.empty => {
-                    ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
-                    ui.label(RichText::new(tr.t("items.empty")).family(display()).size(22.0).variation("wght", 500.0));
+                match &self.detail {
+                    None => {
+                        ui.label(RichText::new(tr.t("items.loading")).color(DIM));
+                    }
+                    Some(d) if d.empty => {
+                        ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
+                        ui.label(RichText::new(tr.t("items.empty")).family(display()).size(22.0).variation("wght", 500.0));
+                    }
+                    Some(d) => card(ui, tr, art, d, "items.gives", "items.nothing"),
                 }
-                Some(d) => card(ui, tr, art, d, "items.gives", "items.nothing"),
-            }
-            ui.add_space(22.0);
+            });
+            ui.add_space(12.0);
             self.try_box(ui, tr, art, &mut wish);
         });
         wish
@@ -226,14 +237,17 @@ impl ItemsView {
     }
 
     fn try_box(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, wish: &mut Wish) {
-        Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
-            ui.label(RichText::new(tr.t("items.try_title")).size(17.0).variation("wght", 500.0));
+        crate::ui::card().inner_margin(Margin::same(18)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_title(ui, tr.t("items.try_title"));
             ui.label(RichText::new(tr.t("items.try_hint")).size(13.0).color(DIM));
             ui.add_space(4.0);
             ui.add(
                 egui::TextEdit::multiline(&mut self.try_text)
                     .desired_rows(4)
                     .desired_width(f32::INFINITY)
+                    .background_color(FIELD)
+                    .margin(Margin::symmetric(12, 10))
                     .hint_text(tr.t("items.try_placeholder")),
             );
             ui.add_space(4.0);
@@ -260,7 +274,7 @@ impl ItemsView {
                 }
                 Some(t) => {
                     ui.add_space(10.0);
-                    ui.separator();
+                    hairline(ui);
                     if self.show_trial {
                         self.show_trial = false;
                         ui.scroll_to_cursor(Some(egui::Align::TOP));
@@ -280,13 +294,13 @@ impl ItemsView {
 
 /// Строка слота в списке. Возвращает, нажали ли на неё.
 fn slot_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, s: &SlotInfo, selected: bool) -> bool {
-    let fill = if selected { FIELD } else { Color32::TRANSPARENT };
-    let stroke = if selected { Stroke::new(1.0, LINE) } else { Stroke::NONE };
-    let inner = Frame::new().fill(fill).stroke(stroke).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+    // Заливка рисуется после содержимого, но ложится под него: так строка светлеет под указателем.
+    let back = ui.painter().add(egui::Shape::Noop);
+    let inner = Frame::new().corner_radius(8).inner_margin(Margin::symmetric(10, 7)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             let (unique, base) = s.item.as_ref().map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
-            art.item(ui, unique, base, egui::vec2(38.0, 50.0));
+            art.item(ui, unique, base, if s.item.is_some() { egui::vec2(38.0, 50.0) } else { egui::vec2(38.0, 30.0) });
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
@@ -309,6 +323,19 @@ fn slot_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, s: &SlotInfo, selected: b
     let response = inner.response.interact(egui::Sense::click());
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if selected || response.hovered() {
+        let fill = if selected { CHOSEN } else { HOVER };
+        ui.painter().set(back, egui::Shape::rect_filled(response.rect, 8.0, fill));
+    }
+    if selected {
+        // Слева метка цвета редкости: видно, какая вещь открыта.
+        let color = s.item.as_ref().map_or(MID, |i| rarity(&i.rarity).1);
+        let mark = egui::Rect::from_min_max(
+            egui::pos2(response.rect.left(), response.rect.top() + 10.0),
+            egui::pos2(response.rect.left() + 3.0, response.rect.bottom() - 10.0),
+        );
+        ui.painter().rect_filled(mark, 1.5, color);
     }
     ui.add_space(2.0);
     response.clicked()
@@ -344,8 +371,9 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
             ui.label(RichText::new(base).size(13.0).color(DIM));
         });
     });
-    ui.add_space(10.0);
-    ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
+    ui.add_space(12.0);
+    caps(ui, tr.t(title));
+    ui.add_space(2.0);
     gains_block(ui, tr, &d.changes, nothing);
 
     let prop = |key: &str| d.props.iter().find(|p| p.key == key).map(|p| p.value);
@@ -374,8 +402,9 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
         rows.push(("prop.quality", format!("+{}%", tr.num(v, 0))));
     }
     if !rows.is_empty() {
-        ui.add_space(8.0);
-        ui.separator();
+        ui.add_space(10.0);
+        hairline(ui);
+        ui.add_space(6.0);
         for (label, value) in rows {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr.t(label)).color(MID));
@@ -387,8 +416,9 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
     let mut last_group = "";
     for line in &d.lines {
         if line.group != last_group {
-            ui.add_space(8.0);
-            ui.separator();
+            ui.add_space(10.0);
+            hairline(ui);
+            ui.add_space(6.0);
             last_group = &line.group;
         }
         let full = totals(&line.changes, tr);

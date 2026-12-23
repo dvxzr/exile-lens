@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::gains::changes;
 use crate::i18n::Tr;
-use crate::ui::{display, DIM, INK, MID, UP, WARN};
+use crate::ui::{caps, card, DIM, FIELD, INK, MID, UP, WARN};
+use crate::widgets::{hairline, page_title, toggle};
 
 #[derive(Default)]
 pub struct ConfigView {
@@ -91,12 +92,17 @@ impl ConfigView {
         let typed = &mut self.typed;
         let search = &mut self.search;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(820.0));
-            ui.label(RichText::new(tr.t("cond.title")).family(display()).size(22.0).variation("wght", 500.0));
+            ui.set_max_width(ui.available_width().min(860.0));
             let sub = tr.f("cond.sub", &[("total", &data.total.to_string()), ("n", &data.options.len().to_string())]);
-            ui.label(RichText::new(sub).color(DIM));
-            ui.add_space(10.0);
-            ui.add(egui::TextEdit::singleline(search).hint_text(tr.t("cond.search")).desired_width(380.0));
+            page_title(ui, tr.t("cond.title"), &sub);
+            ui.add_space(8.0);
+            ui.add(
+                egui::TextEdit::singleline(search)
+                    .hint_text(tr.t("cond.search"))
+                    .desired_width(380.0)
+                    .background_color(FIELD)
+                    .margin(egui::Margin::symmetric(12, 8)),
+            );
 
             let needle = search.trim().to_lowercase();
             // Сначала переключатели, которые что-то меняют, от самого сильного по урону.
@@ -105,32 +111,37 @@ impl ConfigView {
             };
             let mut top: Vec<&ConfigOption> = data.options.iter().filter(|o| !o.effect.is_empty()).collect();
             top.sort_by(|a, b| dps(b).total_cmp(&dps(a)));
-            if needle.is_empty() && !top.is_empty() {
-                ui.add_space(18.0);
-                ui.label(RichText::new(tr.t("cond.top")).size(17.0).variation("wght", 500.0));
-                ui.add_space(2.0);
-                for o in top {
-                    ui.separator();
-                    if let Some(value) = row(ui, tr, o, typed, busy) {
-                        wish.set = Some((o.var.clone(), value));
-                    }
-                }
-            }
-            let mut section = "";
+            let mut groups: Vec<(&str, Vec<&ConfigOption>)> = Vec::new();
             let mut any = false;
             for o in data.options.iter().filter(|o| needle.is_empty() || o.label.to_lowercase().contains(&needle)) {
                 any = true;
-                if o.section != section {
-                    section = &o.section;
-                    ui.add_space(18.0);
-                    let title = section_key(section).map_or(section, |k| tr.t(k));
-                    ui.label(RichText::new(title).size(17.0).variation("wght", 500.0));
-                    ui.add_space(2.0);
+                let title = section_key(&o.section).map_or(o.section.as_str(), |k| tr.t(k));
+                match groups.last_mut() {
+                    Some((last, list)) if *last == title => list.push(o),
+                    _ => groups.push((title, vec![o])),
                 }
-                ui.separator();
-                if let Some(value) = row(ui, tr, o, typed, busy) {
-                    wish.set = Some((o.var.clone(), value));
-                }
+            }
+            if needle.is_empty() && !top.is_empty() {
+                groups.insert(0, (tr.t("cond.top"), top));
+            }
+            // Каждый раздел лежит в своей карточке.
+            for (title, list) in groups {
+                ui.add_space(12.0);
+                card().inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 4 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    caps(ui, title);
+                    ui.add_space(4.0);
+                    for (i, o) in list.into_iter().enumerate() {
+                        if i > 0 {
+                            hairline(ui);
+                        }
+                        ui.add_space(3.0);
+                        if let Some(value) = row(ui, tr, o, typed, busy) {
+                            wish.set = Some((o.var.clone(), value));
+                        }
+                        ui.add_space(3.0);
+                    }
+                });
             }
             if !any {
                 ui.add_space(10.0);
@@ -151,7 +162,7 @@ fn row(ui: &mut egui::Ui, tr: &Tr, o: &ConfigOption, typed: &mut HashMap<String,
             ui.add_enabled_ui(!busy, |ui| match o.kind.as_str() {
                 "check" => {
                     let mut state = on;
-                    if ui.add(egui::Checkbox::without_text(&mut state)).clicked() {
+                    if toggle(ui, &mut state).changed() {
                         // Выключенный переключатель PoB хранит как «не задано».
                         out = Some(if state { Value::Bool(true) } else { Value::Null });
                     }

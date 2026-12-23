@@ -28,6 +28,7 @@ mod share_view;
 mod skills_view;
 mod tree_view;
 mod ui;
+mod widgets;
 mod worker;
 
 use std::path::PathBuf;
