@@ -7,7 +7,7 @@ use crate::art::{unique_name, Art};
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
-use crate::ui::{display, BG, DIM, FIELD, INK, LINE, MID, UP, WARN};
+use crate::ui::{caps, card, display, BG, DIM, EDGE, FIELD, INK, LINE, MID, SURFACE, UP, WARN};
 
 const TILE: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
@@ -148,8 +148,12 @@ impl OverviewView {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("ov-gear").show(ui, |ui| {
                     gear(ui, tr, art, &data.slots, &mut wish);
-                    ui.add_space(18.0);
-                    skills(ui, tr, art, &data.overview, busy, &mut wish);
+                    ui.add_space(14.0);
+                    card().inner_margin(Margin::same(8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        skills(ui, tr, art, &data.overview, busy, &mut wish);
+                    });
+                    ui.add_space(16.0);
                 });
             });
         egui::ScrollArea::vertical().id_salt("ov-main").auto_shrink([false, false]).show(ui, |ui| {
@@ -158,6 +162,7 @@ impl OverviewView {
             }
             ui.add_space(18.0);
             ui.columns(2, |cols| {
+                // Каждый список в своей карточке одинаковой высоты.
                 let mut drops: Vec<(String, f64)> = Vec::new();
                 let tree = dps_change(&data.overview.tree);
                 if data.overview.tree_points > 0 {
@@ -170,7 +175,11 @@ impl OverviewView {
                 let mut drops: Vec<(String, f64)> =
                     drops.into_iter().map(|(l, gain)| (l, gain / (100.0 + gain) * 100.0)).filter(|d| d.1 > 0.5).collect();
                 drops.sort_by(|a, b| b.1.total_cmp(&a.1));
-                bars(&mut cols[0], tr, tr.t("ov.drops"), &drops, "−", MID);
+                card().show(&mut cols[0], |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(292.0);
+                    bars(ui, tr, tr.t("ov.drops"), &drops, "−", MID);
+                });
 
                 let mut raises: Vec<(String, f64)> = data
                     .overview
@@ -180,10 +189,17 @@ impl OverviewView {
                     .filter(|r| r.1 > 0.05)
                     .collect();
                 raises.sort_by(|a, b| b.1.total_cmp(&a.1));
-                bars(&mut cols[1], tr, tr.t("ov.raises"), &raises, "+", UP);
+                card().show(&mut cols[1], |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(292.0);
+                    bars(ui, tr, tr.t("ov.raises"), &raises, "+", UP);
+                });
             });
-            ui.add_space(26.0);
-            suggest(ui, tr, art, self.suggestions.as_ref(), tr.name(&data.damage.skill), busy, &mut wish);
+            ui.add_space(12.0);
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                suggest(ui, tr, art, self.suggestions.as_ref(), tr.name(&data.damage.skill), busy, &mut wish);
+            });
             ui.add_space(20.0);
         });
         wish
@@ -228,8 +244,11 @@ fn hero(ui: &mut egui::Ui, tr: &Tr, art: Option<&egui::TextureHandle>, name: &st
 
 /// Список с полосками: название, процент и доля от самого большого.
 fn bars(ui: &mut egui::Ui, tr: &Tr, title: &str, rows: &[(String, f64)], sign: &str, color: Color32) {
-    ui.label(RichText::new(title).size(17.0).variation("wght", 500.0));
-    ui.add_space(4.0);
+    caps(ui, title);
+    ui.add_space(6.0);
+    if rows.is_empty() {
+        ui.add(egui::Label::new(RichText::new(tr.t("ov.empty_list")).size(13.0).color(DIM)).wrap());
+    }
     let max = rows.iter().map(|r| r.1).fold(1e-9, f64::max);
     for (label, value) in rows.iter().take(6) {
         ui.horizontal(|ui| {
@@ -250,59 +269,100 @@ fn bars(ui: &mut egui::Ui, tr: &Tr, title: &str, rows: &[(String, f64)], sign: &
 
 /// Снаряжение сеткой, как на кукле персонажа. Нажатие ведёт к вещи.
 fn gear(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slots: &[SlotInfo], wish: &mut Wish) {
-    const COLUMNS: [&[&str]; 3] =
-        [&["Weapon 1", "Gloves", "Ring 1"], &["Helmet", "Body Armour", "Amulet", "Belt"], &["Weapon 2", "Boots", "Ring 2"]];
-    ui.columns(3, |cols| {
-        for (col, names) in cols.iter_mut().zip(COLUMNS) {
-            col.spacing_mut().item_spacing.y = 8.0;
-            for name in names {
-                if let Some(slot) = slots.iter().find(|s| s.slot == *name) {
-                    gear_tile(col, tr, art, slot, wish);
-                }
+    // Снаряжение стоит так же, как на персонаже в игре: оружие по бокам, доспех посередине.
+    // У каждого слота своя высота: оружие высокое, кольца и пояс низкие.
+    const LAYOUT: [&[(&str, f32)]; 3] = [
+        &[("Weapon 1", 214.0), ("Gloves", 122.0), ("Ring 1", 98.0)],
+        &[("Helmet", 106.0), ("Amulet", 98.0), ("Body Armour", 128.0), ("Belt", 94.0)],
+        &[("Weapon 2", 214.0), ("Boots", 122.0), ("Ring 2", 98.0)],
+    ];
+    const GAP: f32 = 8.0;
+    caps(ui, tr.t("ov.gear"));
+    ui.add_space(2.0);
+    let width = ui.available_width();
+    let column = ((width - GAP * 2.0) / 3.0).floor();
+    let height = LAYOUT.iter().map(|c| c.iter().map(|s| s.1).sum::<f32>() + GAP * (c.len() - 1) as f32).fold(0.0, f32::max);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    for (i, names) in LAYOUT.iter().enumerate() {
+        let mut y = area.top();
+        for (name, tall) in names.iter() {
+            let rect = Rect::from_min_size(egui::pos2(area.left() + i as f32 * (column + GAP), y), Vec2::new(column, *tall));
+            y += tall + GAP;
+            if let Some(slot) = slots.iter().find(|s| s.slot == *name) {
+                slot_card(ui, tr, art, slot, rect, wish);
             }
         }
-    });
+    }
     // Самоцветы стоят под снаряжением: по одному на каждое взятое гнездо дерева.
     let jewels: Vec<&SlotInfo> = slots.iter().filter(|s| s.socket.is_some()).collect();
-    for row in jewels.chunks(3) {
-        ui.add_space(8.0);
-        ui.columns(3, |cols| {
-            for (col, slot) in cols.iter_mut().zip(row) {
-                gear_tile(col, tr, art, slot, wish);
+    if !jewels.is_empty() {
+        ui.add_space(12.0);
+        caps(ui, tr.t("ov.jewels"));
+        ui.add_space(2.0);
+        for row in jewels.chunks(3) {
+            let (area, _) = ui.allocate_exact_size(Vec2::new(width, 98.0), egui::Sense::hover());
+            for (i, slot) in row.iter().enumerate() {
+                let rect = Rect::from_min_size(egui::pos2(area.left() + i as f32 * (column + GAP), area.top()), Vec2::new(column, 98.0));
+                slot_card(ui, tr, art, slot, rect, wish);
             }
-        });
+            ui.add_space(GAP - 6.0);
+        }
     }
 }
 
-/// Плитка слота: картинка вещи, её название и главный вклад. Нажатие открывает вещь.
-fn gear_tile(col: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, wish: &mut Wish) {
-    let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(9, 8)).show(col, |ui| {
-        ui.set_width(ui.available_width());
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            let (unique, base) = slot.item.as_ref().map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
-            art.item(ui, unique, base, Vec2::new(ui.available_width(), 52.0));
-            ui.add_space(3.0);
-            match &slot.item {
-                Some(item) => {
-                    let name = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
-                    ui.add(egui::Label::new(name).truncate());
-                    let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
-                    ui.add(egui::Label::new(RichText::new(gain).size(13.0).color(UP)).truncate());
-                }
-                None => {
-                    ui.label(RichText::new(tr.t(slot_key(&slot.slot))).color(DIM));
-                    ui.label(RichText::new(tr.t("items.empty")).size(13.0).color(DIM));
-                }
-            }
-        });
-    });
-    let response = inner.response.interact(egui::Sense::click()).on_hover_text(tr.t(slot_key(&slot.slot)));
-    if response.hovered() {
-        col.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        col.painter().rect_stroke(response.rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+/// Обрезает строку многоточием, чтобы она поместилась в заданную ширину.
+fn fit(painter: &egui::Painter, text: &str, font: egui::FontId, room: f32) -> String {
+    let wide = |t: &str| painter.layout_no_wrap(t.to_owned(), font.clone(), INK).size().x;
+    if wide(text) <= room {
+        return text.to_owned();
     }
-    if response.clicked() {
+    let mut cut: Vec<char> = text.chars().collect();
+    while cut.pop().is_some() {
+        let shorter: String = cut.iter().collect::<String>().trim_end().to_owned() + "…";
+        if wide(&shorter) <= room {
+            return shorter;
+        }
+    }
+    String::new()
+}
+
+/// Плитка слота: картинка вещи во всю плитку, под ней название цветом редкости и главный вклад.
+/// Кромка плитки тоже цвета редкости. Нажатие открывает вещь.
+fn slot_card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, rect: Rect, wish: &mut Wish) {
+    let response = ui.interact(rect, egui::Id::unique(("gear", slot.slot.as_str())), egui::Sense::click());
+    let hovered = response.hovered();
+    let tint = slot.item.as_ref().map(|i| rarity(&i.rarity).1);
+    let edge = match tint {
+        Some(color) => color.gamma_multiply(if hovered { 0.9 } else { 0.38 }),
+        None if hovered => LINE,
+        None => EDGE,
+    };
+    ui.painter().rect_filled(rect, 10.0, if hovered { TILE } else { SURFACE });
+    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    let painter = ui.painter_at(rect.shrink(4.0));
+    match &slot.item {
+        Some(item) => {
+            let text = 36.0;
+            let picture = Rect::from_min_max(rect.min + Vec2::new(8.0, 8.0), egui::pos2(rect.right() - 8.0, rect.bottom() - text - 2.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(picture).layout(egui::Layout::top_down(egui::Align::Center)));
+            art.item(&mut child, unique_name(&item.rarity, &item.name), &item.base, picture.size());
+            let name = egui::pos2(rect.center().x, rect.bottom() - text + 8.0);
+            let room = rect.width() - 14.0;
+            let title = fit(&painter, tr.name(&item.name), egui::FontId::proportional(13.5), room);
+            painter.text(name, egui::Align2::CENTER_CENTER, title, egui::FontId::proportional(13.5), tint.unwrap_or(INK));
+            let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
+            let gain = fit(&painter, &gain, egui::FontId::proportional(12.0), room);
+            painter.text(name + Vec2::new(0.0, 16.0), egui::Align2::CENTER_CENTER, gain, egui::FontId::proportional(12.0), UP);
+        }
+        None => {
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr.t(slot_key(&slot.slot)), egui::FontId::proportional(13.0), DIM);
+        }
+    }
+    let hint = match &slot.item {
+        Some(item) => format!("{}: {}", tr.t(slot_key(&slot.slot)), tr.name(&item.name)),
+        None => tr.t(slot_key(&slot.slot)).to_owned(),
+    };
+    if response.on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         wish.go = Some(Go::Slot(slot.slot.clone()));
     }
 }
@@ -323,6 +383,14 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, w
             });
         });
     });
+    if o.skills.is_empty() {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.add(egui::Label::new(RichText::new(tr.t("ov.no_skills")).size(13.0).color(DIM)).wrap());
+        });
+        ui.add_space(4.0);
+    }
     for s in &o.skills {
         let inner = Frame::new()
             .fill(if s.main { FIELD } else { Color32::TRANSPARENT })

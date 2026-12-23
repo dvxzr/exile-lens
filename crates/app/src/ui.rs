@@ -34,6 +34,10 @@ pub const INK: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf1);
 pub const MID: Color32 = Color32::from_rgb(0xb3, 0xb3, 0xaf);
 pub const DIM: Color32 = Color32::from_rgb(0x96, 0x96, 0x92);
 pub const WARN: Color32 = Color32::from_rgb(0xea, 0xb6, 0x76);
+/// Поверхность карточки: чуть светлее фона, чтобы блоки читались как отдельные плитки.
+pub const SURFACE: Color32 = Color32::from_rgb(0x11, 0x11, 0x13);
+/// Кромка карточки.
+pub const EDGE: Color32 = Color32::from_rgb(0x23, 0x23, 0x27);
 pub const UP: Color32 = Color32::from_rgb(0x86, 0xe0, 0xae);
 
 /// С чем открыть окно: нужно для снимков и для запуска сразу с билдом.
@@ -125,6 +129,16 @@ pub fn run(start: Start) -> Result<()> {
     };
     eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
         .map_err(|e| anyhow!("the window did not open: {e}"))
+}
+
+/// Карточка: плитка с кромкой, в которой лежит один смысловой блок.
+pub fn card() -> Frame {
+    Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, EDGE)).corner_radius(12).inner_margin(Margin::same(14))
+}
+
+/// Подпись блока: мелкие прописные буквы над содержимым.
+pub fn caps(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).size(11.5).color(DIM).variation("wght", 600.0));
 }
 
 pub fn display() -> FontFamily {
@@ -709,7 +723,7 @@ impl eframe::App for App {
             egui::Panel::left("stats")
                 .exact_size(300.0)
                 .resizable(false)
-                .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(22, 18)))
+                .frame(Frame::new().fill(BG).inner_margin(Margin { left: 16, right: 6, top: 16, bottom: 0 }))
                 .show(ui, |ui| self.side(ui));
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22)))
@@ -1471,96 +1485,95 @@ impl App {
             return;
         };
         let tr = &self.tr;
-        let skill = if s.main_skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&s.main_skill) };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(RichText::new(skill).variation("wght", 500.0));
-            ui.label(RichText::new(tr.t("side.dps")).color(DIM));
-        });
-        let dps = [s.stat("CombinedDPS"), s.stat("TotalDPS")].into_iter().fold(0.0, f64::max);
-        ui.label(RichText::new(tr.num(dps, 0)).family(display()).size(58.0).variation("wght", 500.0));
-        if self.tab != Tab::Damage && ui.button(tr.t("side.why")).clicked() {
-            self.tab = Tab::Damage;
-        }
-        ui.add_space(6.0);
         let data = self.overview.data();
-
+        let dps = [s.stat("CombinedDPS"), s.stat("TotalDPS")].into_iter().fold(0.0, f64::max);
+        let mut why = false;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            // Урон по видам: полоска долей и строка на каждый вид.
-            if let Some(d) = data.map(|d| &d.damage).filter(|d| !d.empty && d.hit > 0.0) {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 5.0), egui::Sense::hover());
-                let mut x = rect.left();
-                for t in &d.types {
-                    let w = rect.width() * (t.hit / d.hit) as f32;
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2((w - 2.0).max(1.0), 4.0)),
-                        2.0,
-                        element_color(&t.kind),
-                    );
-                    x += w;
+            ui.spacing_mut().item_spacing.y = 10.0;
+            // Главное число билда: урон основного умения и из чего он состоит.
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let skill = if s.main_skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&s.main_skill) };
+                caps(ui, &format!("{skill}{}", tr.t("side.dps")));
+                ui.label(RichText::new(tr.num(dps, 0)).family(display()).size(50.0).variation("wght", 500.0));
+                if let Some(d) = data.map(|d| &d.damage).filter(|d| !d.empty && d.hit > 0.0) {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 5.0), egui::Sense::hover());
+                    let mut x = rect.left();
+                    for t in &d.types {
+                        let w = rect.width() * (t.hit / d.hit) as f32;
+                        let part = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2((w - 2.0).max(1.0), 4.0));
+                        ui.painter().rect_filled(part, 2.0, element_color(&t.kind));
+                        x += w;
+                    }
+                    ui.add_space(2.0);
+                    for t in &d.types {
+                        let share = format!("{}%", tr.num(t.hit / d.hit * 100.0, 0));
+                        stat_row(
+                            ui,
+                            Some(element_color(&t.kind)),
+                            tr.t(element_key(&t.kind)),
+                            &tr.num(t.hit / d.hit * dps, 0),
+                            Some(&share),
+                            INK,
+                        );
+                    }
                 }
-                ui.add_space(4.0);
-                for t in &d.types {
-                    ui.horizontal(|ui| {
-                        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 3.0, element_color(&t.kind));
-                        ui.label(RichText::new(tr.t(element_key(&t.kind))).color(MID));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_sized(
-                                [40.0, 16.0],
-                                egui::Label::new(RichText::new(format!("{}%", tr.num(t.hit / d.hit * 100.0, 0))).color(DIM))
-                                    .halign(egui::Align::RIGHT),
-                            );
-                            ui.label(tr.num(t.hit / d.hit * dps, 0));
-                        });
-                    });
+                ui.add_space(6.0);
+                if self.tab != Tab::Damage && ui.button(tr.t("side.why")).clicked() {
+                    why = true;
                 }
-            }
+            });
+
+            let life = Color32::from_rgb(0xe8, 0x7a, 0x74);
+            let shield = Color32::from_rgb(0x8f, 0xc3, 0xf0);
+            let mana = Color32::from_rgb(0x8a, 0xa0, 0xf5);
+            let green = Color32::from_rgb(0x7c, 0xc8, 0x8a);
+            let sand = Color32::from_rgb(0xd9, 0xc7, 0x8f);
             let hit = [
-                ("stat.avg_hit", "AverageHit", 0, ""),
-                ("stat.rate", "Speed", 2, ""),
-                ("stat.crit", "CritChance", 1, "%"),
-                ("stat.crit_mult", "CritMultiplier", 2, "×"),
-                ("stat.cost", "ManaCost", 0, ""),
+                ("stat.avg_hit", "AverageHit", 0, "", None),
+                ("stat.rate", "Speed", 2, "", None),
+                ("stat.crit", "CritChance", 1, "%", None),
+                ("stat.crit_mult", "CritMultiplier", 2, "×", None),
+                ("stat.cost", "ManaCost", 0, "", None),
             ];
             let pools = [
-                ("stat.life", "Life", 0, ""),
-                ("stat.es", "EnergyShield", 0, ""),
-                ("stat.mana", "Mana", 0, ""),
-                ("stat.spirit", "Spirit", 0, ""),
-                ("stat.armour", "Armour", 0, ""),
-                ("stat.evasion", "Evasion", 0, ""),
+                ("stat.life", "Life", 0, "", Some(life)),
+                ("stat.es", "EnergyShield", 0, "", Some(shield)),
+                ("stat.mana", "Mana", 0, "", Some(mana)),
+                ("stat.spirit", "Spirit", 0, "", Some(sand)),
+                ("stat.armour", "Armour", 0, "", Some(sand)),
+                ("stat.evasion", "Evasion", 0, "", Some(green)),
+                ("side.ehp", "TotalEHP", 0, "", Some(INK)),
             ];
             let res = [
-                ("res.fire", "FireResist", 0, "%"),
-                ("res.cold", "ColdResist", 0, "%"),
-                ("res.lightning", "LightningResist", 0, "%"),
-                ("res.chaos", "ChaosResist", 0, "%"),
+                ("res.fire", "FireResist", 0, "%", Some(element_color("Fire"))),
+                ("res.cold", "ColdResist", 0, "%", Some(element_color("Cold"))),
+                ("res.lightning", "LightningResist", 0, "%", Some(element_color("Lightning"))),
+                ("res.chaos", "ChaosResist", 0, "%", Some(element_color("Chaos"))),
             ];
-            let attrs = [("attr.str", "Str", 0, ""), ("attr.dex", "Dex", 0, ""), ("attr.int", "Int", 0, "")];
+            let attrs =
+                [("attr.str", "Str", 0, "", Some(life)), ("attr.dex", "Dex", 0, "", Some(green)), ("attr.int", "Int", 0, "", Some(shield))];
             section(ui, tr, "side.hit", s, &hit);
             section(ui, tr, "side.pools", s, &pools);
             section(ui, tr, "side.res", s, &res);
-            section(ui, tr, "side.attrs", s, &attrs);
             // Какой удар выдержит персонаж по каждому виду урона.
             if let Some(o) = data.map(|d| &d.overview).filter(|o| !o.max_hits.is_empty()) {
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(4.0);
-                ui.label(RichText::new(tr.t("side.maxhit")).size(13.0).color(DIM));
-                for m in &o.max_hits {
-                    ui.horizontal(|ui| {
-                        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 3.0, element_color(&m.kind));
-                        ui.label(RichText::new(tr.t(element_key(&m.kind))).color(MID));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_sized([64.0, 16.0], egui::Label::new(tr.num(m.hit, 0)).halign(egui::Align::RIGHT));
-                            ui.label(RichText::new(format!("{}%", tr.num(m.resist, 0))).color(DIM));
-                        });
-                    });
-                }
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    caps(ui, tr.t("side.maxhit"));
+                    for m in &o.max_hits {
+                        let resist = format!("{}%", tr.num(m.resist, 0));
+                        stat_row(ui, Some(element_color(&m.kind)), tr.t(element_key(&m.kind)), &tr.num(m.hit, 0), Some(&resist), INK);
+                    }
+                });
             }
+            section(ui, tr, "side.attrs", s, &attrs);
         });
+        if why {
+            self.tab = Tab::Damage;
+        }
     }
 
     fn center(&mut self, ui: &mut egui::Ui) {
@@ -1910,21 +1923,39 @@ fn arrow_button(ui: &mut egui::Ui, enabled: bool, forward: bool, hint: &str) -> 
     enabled && response.clicked()
 }
 
-fn section(ui: &mut egui::Ui, tr: &Tr, title: &str, s: &Summary, rows: &[(&str, &str, usize, &str)]) {
+/// Строка показателя: цветная метка, название, значение и приписка перед ним.
+fn stat_row(ui: &mut egui::Ui, dot: Option<Color32>, label: &str, value: &str, note: Option<&str>, value_color: Color32) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 7.0;
+        if let Some(color) = dot {
+            let (mark, _) = ui.allocate_exact_size(egui::vec2(7.0, 14.0), egui::Sense::hover());
+            ui.painter().circle_filled(mark.center(), 3.0, color);
+        }
+        ui.label(RichText::new(label).color(MID));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(value).color(value_color).variation("wght", 500.0));
+            if let Some(note) = note {
+                ui.label(RichText::new(note).size(13.0).color(DIM));
+            }
+        });
+    });
+}
+
+/// Карточка с показателями одного раздела. Нулевые показатели не показываются.
+fn section(ui: &mut egui::Ui, tr: &Tr, title: &str, s: &Summary, rows: &[(&str, &str, usize, &str, Option<Color32>)]) {
     let shown: Vec<_> = rows.iter().filter(|r| s.stat(r.1) != 0.0).collect();
     if shown.is_empty() {
         return;
     }
-    ui.add_space(8.0);
-    ui.separator();
-    ui.add_space(4.0);
-    ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
-    for (label, key, decimals, unit) in shown {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr.t(label)).color(MID));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{}{}", tr.num(s.stat(key), *decimals), unit));
-            });
-        });
-    }
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 5.0;
+        caps(ui, tr.t(title));
+        for (label, key, decimals, unit, dot) in shown {
+            let value = s.stat(key);
+            let text = format!("{}{}", tr.num(value, *decimals), unit);
+            // Отрицательное значение, например сопротивление ниже нуля, выделено.
+            stat_row(ui, *dot, tr.t(label), &text, None, if value < 0.0 { WARN } else { INK });
+        }
+    });
 }
