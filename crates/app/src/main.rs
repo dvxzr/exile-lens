@@ -8,6 +8,7 @@
 //!   и `--take <номер узла>` (взять узел, как по клику);
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+mod damage_view;
 mod gains;
 mod i18n;
 mod items_view;
@@ -37,6 +38,7 @@ fn main() -> Result<()> {
             }
             "--tree" => start.tree = true,
             "--items" => start.items = true,
+            "--damage" => start.damage = true,
             "--slot" => {
                 let Some(slot) = it.next() else { bail!("--slot needs a slot name, for example \"Ring 1\"") };
                 start.slot = Some(slot.clone());
@@ -61,7 +63,7 @@ fn main() -> Result<()> {
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --items, --slot <name>, --try <item text or file>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --items, --slot <name>, --try <item text or file>")
             }
             source => start.code = Some(read_code(source)?),
         }

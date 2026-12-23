@@ -15,10 +15,12 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use mlua::{Lua, Table};
 
+mod damage;
 mod icons;
 mod items;
 mod tree;
 
+pub use damage::{DamageBreakdown, DamageSource, DamageSources, DamageType, Step, StepKind};
 pub use icons::{build_icon_sheets, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
 pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
@@ -46,6 +48,7 @@ impl std::error::Error for CodeError {}
 const BOOT: &str = include_str!("boot.lua");
 const TREE: &str = include_str!("tree.lua");
 const ITEMS: &str = include_str!("items.lua");
+const DAMAGE: &str = include_str!("damage.lua");
 const DEMO_ITEMS: &str = include_str!("demo_items.txt");
 
 /// Короткая сводка по загруженному билду.
@@ -107,6 +110,7 @@ impl Engine {
         let lens: Table = lx(lua.load(TREE).set_name("=exile-lens/tree.lua").eval())?;
         lx(lua.globals().set("__lensTree", lens))?;
         lx(lua.load(ITEMS).set_name("=exile-lens/items.lua").exec())?;
+        lx(lua.load(DAMAGE).set_name("=exile-lens/damage.lua").exec())?;
         Ok(Engine { lua })
     }
 
@@ -172,6 +176,11 @@ impl Engine {
     /// Выполняет код на Lua внутри движка. Нужен, пока не у всех действий есть своя функция.
     pub fn run(&self, chunk: &str) -> Result<()> {
         lx(self.lua.load(chunk).exec())
+    }
+
+    /// Выполняет код на Lua и возвращает его результат текстом. Для исследования движка.
+    pub fn eval_text(&self, chunk: &str) -> Result<String> {
+        lx(self.lua.load(chunk).eval::<String>())
     }
 
     /// Итоги расчёта.

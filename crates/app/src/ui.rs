@@ -8,6 +8,7 @@ use anyhow::{anyhow, Result};
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::Summary;
 
+use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
 use crate::paths;
@@ -39,6 +40,8 @@ pub struct Start {
     pub items: bool,
     pub slot: Option<String>,
     pub try_text: Option<String>,
+    /// Открыть разбор урона.
+    pub damage: bool,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -46,6 +49,7 @@ enum Tab {
     Overview,
     Tree,
     Items,
+    Damage,
 }
 
 pub fn run(start: Start) -> Result<()> {
@@ -100,6 +104,7 @@ struct App {
     tree_state: exile_lens_engine::TreeState,
     tree: Option<TreeView>,
     items: ItemsView,
+    damage: DamageView,
     tab: Tab,
     start_hover: Option<u32>,
     start_take: Option<u32>,
@@ -142,10 +147,13 @@ impl App {
                 }
                 items
             },
+            damage: DamageView::default(),
             tab: if start.tree {
                 Tab::Tree
             } else if start.items {
                 Tab::Items
+            } else if start.damage {
+                Tab::Damage
             } else {
                 Tab::Overview
             },
@@ -174,6 +182,7 @@ impl App {
                         Some(is_demo) => {
                             self.tree = None;
                             self.items.reset();
+                            self.damage.reset();
                             if !is_demo {
                                 self.import_open = false;
                                 self.code.clear();
@@ -181,6 +190,7 @@ impl App {
                         }
                         None => {
                             self.items.invalidate();
+                            self.damage.invalidate();
                             if let Some(t) = &mut self.tree {
                                 t.set_state(&state);
                             }
@@ -205,6 +215,7 @@ impl App {
                 Reply::Slots(slots) => self.items.set_slots(slots),
                 Reply::Item(detail) => self.items.set_detail(detail),
                 Reply::Trial(detail) => self.items.set_trial(detail),
+                Reply::Damage(data) => self.damage.set(*data),
                 Reply::Failed(e) => {
                     self.busy = false;
                     self.error = Some(e);
@@ -223,6 +234,7 @@ impl App {
         let tree_ready = match self.tab {
             Tab::Tree => !self.busy && self.tree.as_ref().is_some_and(|t| t.settled()),
             Tab::Items => !self.busy && self.items.settled(),
+            Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Overview => true,
         };
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
@@ -302,9 +314,10 @@ impl App {
                 None => {}
             }
             ui.add_space(26.0);
-            for (tab, title) in
-                [(Tab::Overview, self.tr.t("tab.overview")), (Tab::Tree, self.tr.t("tab.tree")), (Tab::Items, self.tr.t("tab.items"))]
+            for (tab, key) in
+                [(Tab::Overview, "tab.overview"), (Tab::Tree, "tab.tree"), (Tab::Items, "tab.items"), (Tab::Damage, "tab.damage")]
             {
+                let title = self.tr.t(key);
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
                 if ui.add(egui::Button::new(text).frame(false)).clicked() {
                     self.tab = tab;
@@ -346,6 +359,9 @@ impl App {
         });
         let dps = [s.stat("CombinedDPS"), s.stat("TotalDPS")].into_iter().fold(0.0, f64::max);
         ui.label(RichText::new(tr.num(dps, 0)).family(display()).size(58.0).variation("wght", 500.0));
+        if self.tab != Tab::Damage && ui.button(tr.t("side.why")).clicked() {
+            self.tab = Tab::Damage;
+        }
         ui.add_space(6.0);
 
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -412,6 +428,12 @@ impl App {
                 None => {
                     ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));
                 }
+            }
+            return;
+        }
+        if self.tab == Tab::Damage {
+            if self.damage.ui(ui, &self.tr) {
+                self.worker.send(Cmd::Damage);
             }
             return;
         }

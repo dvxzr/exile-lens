@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, CodeError, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
+    build_icon_sheets, CodeError, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -24,6 +24,8 @@ pub enum Cmd {
     TryItem(String, String),
     /// Надеть вещь из текста: слот и текст.
     Equip(String, String),
+    /// Разбор урона основного умения.
+    Damage,
 }
 
 /// Дерево вместе с картинками узлов. Приходит после загрузки билда.
@@ -44,6 +46,7 @@ pub enum Reply {
     Slots(Vec<SlotInfo>),
     Item(ItemDetail),
     Trial(ItemDetail),
+    Damage(Box<DamageBreakdown>),
     Preview {
         id: u32,
         preview: NodePreview,
@@ -139,6 +142,7 @@ impl Worker {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),
+                        Cmd::Damage => send(engine.damage().map_or_else(&fail, |d| Reply::Damage(Box::new(d)))),
                         Cmd::Slots => send(engine.slots().map_or_else(&fail, Reply::Slots)),
                         Cmd::Item(slot) => send(engine.item_detail(&slot).map_or_else(&fail, Reply::Item)),
                         Cmd::TryItem(slot, text) => send(engine.try_item(&slot, &text).map_or_else(&fail, Reply::Trial)),

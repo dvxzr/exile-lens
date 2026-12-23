@@ -41,6 +41,26 @@ fn spark_build_survives_export_and_import() {
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
     assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Разбор урона: цепочка сходится на каждом шаге и заканчивается тем же уроном, что в сводке.
+    let dmg = engine.damage().unwrap();
+    assert_eq!((dmg.skill.as_str(), dmg.main_type.as_str()), ("Spark", "Lightning"));
+    assert!(dmg.level >= 20, "уровень умения с бонусами вещей: {}", dmg.level);
+    let steps = dmg.steps();
+    for pair in steps.windows(2) {
+        let expected = match (pair[1].factor, pair[1].add) {
+            (Some(f), _) => pair[0].value * f,
+            (_, Some(a)) => pair[0].value + a,
+            _ => unreachable!(),
+        };
+        assert!((expected / pair[1].value - 1.0).abs() < 0.01, "{:?} -> {:?}", pair[0], pair[1]);
+    }
+    let dps = engine.summary().unwrap().stat("CombinedDPS");
+    assert!((steps.last().unwrap().value / dps - 1.0).abs() < 1e-9);
+    assert!(steps.iter().any(|s| s.kind == exile_lens_engine::StepKind::Increased), "увеличения выделены отдельным шагом: {steps:?}");
+    let inc_sum: f64 = dmg.sources.inc.iter().map(|s| s.value).sum();
+    assert!((inc_sum - dmg.inc).abs() < 1e-6, "источники увеличений дают в сумме {inc_sum}, а в расчёте {}", dmg.inc);
+    assert!(dmg.sources.inc.iter().any(|s| s.kind == "item" && s.label == "Storm Song"));
+
     // Вещи: в примере надеты все десять слотов, вклад вещи и её строк сходится с расчётом.
     let slots = engine.slots().unwrap();
     assert_eq!(slots.len(), 10);
