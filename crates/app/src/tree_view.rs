@@ -14,6 +14,7 @@ const EDGE: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x33);
 const TAKEN: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xcf);
 const NODE_FILL: Color32 = Color32::from_rgb(0x17, 0x17, 0x1a);
 const NODE_RING: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x52);
+const COMMON: Color32 = Color32::from_rgb(0x6d, 0x6d, 0x6a);
 const TIP: Color32 = Color32::from_rgb(0x16, 0x16, 0x18);
 const TIP_LINE: Color32 = Color32::from_rgb(0x34, 0x34, 0x38);
 
@@ -65,6 +66,8 @@ pub struct TreeView {
     pub search: String,
     /// Для какого языка собран текст поиска.
     text_lang: Option<crate::i18n::Lang>,
+    /// Узлы другого билда: с ними дерево показывает, что есть у обоих, только у меня и только у него.
+    overlay: Option<HashSet<u32>>,
 }
 
 impl TreeView {
@@ -133,6 +136,7 @@ impl TreeView {
             preview: None,
             search: String::new(),
             text_lang: None,
+            overlay: None,
         };
         view.set_state(state);
         view
@@ -165,12 +169,38 @@ impl TreeView {
         }
     }
 
+    /// Включает или выключает наложение другого билда и заново наводит вид.
+    pub fn set_overlay(&mut self, other: Option<HashSet<u32>>) {
+        self.overlay = other;
+        self.fitted = false;
+        self.target = None;
+    }
+
+    /// Обновляет узлы другого билда, не сдвигая вид: пользователь уже смотрит на дерево.
+    pub fn set_overlay_keep_view(&mut self, other: HashSet<u32>) {
+        self.overlay = Some(other);
+    }
+
+    /// Цвет взятого узла. При наложении: серый у обоих, светлый только у меня, тёплый только у другого.
+    fn mark(&self, id: u32) -> Option<Color32> {
+        let mine = self.taken.contains(&id);
+        match &self.overlay {
+            None => mine.then_some(TAKEN),
+            Some(other) => match (mine, other.contains(&id)) {
+                (true, true) => Some(COMMON),
+                (true, false) => Some(INK),
+                (false, true) => Some(WARN),
+                (false, false) => None,
+            },
+        }
+    }
+
     /// Куда смотреть, чтобы в окно поместились все взятые узлы, или всё дерево.
     fn fit(&self, rect: Rect, all: bool) -> (Vec2, f32) {
         let mut min = Vec2::splat(f32::MAX);
         let mut max = Vec2::splat(f32::MIN);
         let mut count = 0;
-        for n in self.nodes.iter().filter(|n| self.visible(n) && (all || self.taken.contains(&n.id))) {
+        for n in self.nodes.iter().filter(|n| self.visible(n) && (all || self.mark(n.id).is_some())) {
             min = min.min(n.pos);
             max = max.max(n.pos);
             count += 1;
@@ -215,6 +245,13 @@ impl TreeView {
             if !needle.is_empty() {
                 let found = self.nodes.iter().filter(|n| self.visible(n) && n.text.contains(&needle)).count();
                 ui.label(RichText::new(tr.f("tree.found", &[("n", &found.to_string())])).color(DIM));
+            }
+            if self.overlay.is_some() {
+                for (color, key) in [(COMMON, "cmp.tree_common"), (INK, "cmp.tree_mine"), (WARN, "cmp.tree_other")] {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::new(8.0, 14.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.5, color);
+                    ui.label(RichText::new(tr.t(key)).size(13.0).color(MID));
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(tr.f("tree.used", &[("n", &self.used.to_string())])).color(MID));
@@ -315,8 +352,18 @@ impl TreeView {
                 || path.contains(&b.id) && self.taken.contains(&a.id);
             if on_path {
                 lit.push((points, path_color));
-            } else if self.taken.contains(&a.id) && self.taken.contains(&b.id) {
-                lit.push((points, TAKEN));
+            } else if let (Some(ca), Some(cb)) = (self.mark(a.id), self.mark(b.id)) {
+                // Связь красится как её концы; если концы разные, она общая для обоих билдов лишь частично.
+                lit.push((
+                    points,
+                    if ca == cb {
+                        ca
+                    } else if ca == COMMON {
+                        cb
+                    } else {
+                        ca
+                    },
+                ));
             } else {
                 painter.line(points, Stroke::new(base_w, EDGE));
             }
@@ -330,7 +377,8 @@ impl TreeView {
             if n.pos.x < view_min.x || n.pos.x > view_max.x || n.pos.y < view_min.y || n.pos.y > view_max.y || !self.visible(n) {
                 continue;
             }
-            let taken = self.taken.contains(&n.id);
+            let mark = self.mark(n.id);
+            let taken = mark.is_some();
             let hovered = self.hover == Some(n.id);
             let found = !needle.is_empty() && n.text.contains(&needle);
             let on_path = path.contains(&n.id);
@@ -344,11 +392,13 @@ impl TreeView {
             let r = (n.radius * zoom).max(min_px * lift) * if hovered { 1.12 } else { 1.0 };
             let p = to_screen(n.pos);
             if n.kind == NodeKind::ClassStart {
-                painter.circle_stroke(p, r, Stroke::new((r * 0.12).max(1.0), if taken { TAKEN } else { NODE_RING }));
+                painter.circle_stroke(p, r, Stroke::new((r * 0.12).max(1.0), mark.unwrap_or(NODE_RING)));
                 continue;
             }
             let ring = if on_path {
                 path_color
+            } else if let Some(color) = mark.filter(|_| self.overlay.is_some()) {
+                color
             } else if taken {
                 INK
             } else if found {
@@ -367,8 +417,8 @@ impl TreeView {
                     painter.circle_stroke(p, r, Stroke::new(w, ring));
                 }
                 None => {
-                    let fill = if taken {
-                        TAKEN
+                    let fill = if let Some(color) = mark {
+                        color
                     } else if on_path {
                         path_color
                     } else if found {

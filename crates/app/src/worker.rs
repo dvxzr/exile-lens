@@ -31,6 +31,8 @@ pub enum Cmd {
     Compare(String),
     /// Забрать часть сравнённого билда: слот вещи, `tree`, `skills`, `config` или `all`.
     Take(String),
+    /// Карточки открытых в сравнении вещей: слот своей и слот чужой.
+    CompareCards(Option<String>, Option<String>),
     /// Прочитать условия боя.
     Config,
     /// Обзор билда: анализ, разбор урона и снаряжение одним ответом.
@@ -66,7 +68,10 @@ pub enum Reply {
     Item(ItemDetail),
     Trial(ItemDetail),
     Damage(Box<DamageBreakdown>),
-    Compared(Box<Comparison>),
+    /// `art_coming` говорит, что следом придёт картина класса другого билда.
+    Compared(Box<Comparison>, bool),
+    OtherArt(u32, u32, Vec<u8>),
+    CompareCards(Option<ItemDetail>, Option<ItemDetail>),
     Config(Box<ConfigOptions>),
     /// `art_coming` говорит, что следом придёт новая картина класса.
     Overview {
@@ -139,6 +144,7 @@ impl Worker {
                     Err(e) => fail(e),
                 };
                 let mut art_shown: Option<(String, u32)> = None;
+                let mut other_art_shown: Option<(String, u32)> = None;
                 let mut queue: Vec<Cmd> = Vec::new();
                 loop {
                     if queue.is_empty() {
@@ -182,10 +188,32 @@ impl Worker {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),
-                        Cmd::Compare(code) => send(match engine.compare(&code) {
-                            Ok(c) => Reply::Compared(Box::new(c)),
-                            Err(e) => Reply::CompareFailed(failure(e)),
-                        }),
+                        Cmd::Compare(code) => match engine.compare(&code) {
+                            Ok(c) => {
+                                let key = c.other.art_index.map(|i| (c.other.tree_version.clone(), i));
+                                let loaded = match &key {
+                                    Some((version, index)) if key != other_art_shown => class_art(&root, version, *index).ok(),
+                                    _ => None,
+                                };
+                                send(Reply::Compared(Box::new(c), loaded.is_some()));
+                                if let Some((w, h, rgba)) = loaded {
+                                    send(Reply::OtherArt(w, h, rgba));
+                                }
+                                other_art_shown = key;
+                            }
+                            Err(e) => send(Reply::CompareFailed(failure(e))),
+                        },
+                        Cmd::CompareCards(left, right) => {
+                            let cards = (|| -> anyhow::Result<_> {
+                                let left = left.map(|slot| engine.item_detail(&slot)).transpose()?;
+                                let right = right.map(|slot| engine.compare_item(&slot)).transpose()?;
+                                Ok((left, right))
+                            })();
+                            send(match cards {
+                                Ok((left, right)) => Reply::CompareCards(left, right),
+                                Err(e) => fail(e),
+                            })
+                        }
                         Cmd::Take(part) => send(match engine.take_part(&part) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),

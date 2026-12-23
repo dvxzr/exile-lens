@@ -50,6 +50,11 @@ fn main() -> Result<()> {
             }
             "--craft-fill" => start.craft_fill = true,
             "--damage" => start.damage = true,
+            "--compare-slot" => {
+                let Some(slot) = it.next() else { bail!("--compare-slot needs a slot name, for example \"Ring 1\"") };
+                start.compare_slot = Some(slot.clone());
+            }
+            "--compare-tree" => start.compare_tree = true,
             "--conditions" => start.conditions = true,
             "--switch" => {
                 let Some(var) = it.next() else { bail!("--switch needs a setting name, for example conditionEnemyShocked") };
@@ -87,7 +92,7 @@ fn main() -> Result<()> {
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --conditions, --switch <setting>, --compare <code or file>, --take-part <part>, --items, --craft <base>, --craft-fill, --slot <name>, --try <item text or file>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --conditions, --switch <setting>, --compare <code or file>, --take-part <part>, --compare-slot <name>, --compare-tree, --items, --craft <base>, --craft-fill, --slot <name>, --try <item text or file>")
             }
             source => start.code = Some(read_code(source)?),
         }

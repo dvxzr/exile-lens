@@ -144,6 +144,11 @@ fn spark_build_survives_export_and_import() {
     assert!(cmp.residual.is_empty(), "{:?}", cmp.residual);
     assert!(cmp.only_other.iter().any(|n| n == "Principal Infusion") && cmp.only_mine.is_empty());
     assert_eq!(cmp.other.item("Ring 1").unwrap().name, "Test Band");
+    assert!(cmp.other.art_index.is_some() && cmp.other.alloc.len() > cmp.mine.alloc.len() && cmp.mine.alloc.len() > 20);
+    let their_ring = engine.compare_item("Ring 1").unwrap();
+    assert_eq!(their_ring.name, "Test Band");
+    assert!(their_ring.changes.iter().any(|c| c.key == "Life") && their_ring.lines.len() == 3);
+    assert_eq!(engine.summary().unwrap(), mine_before, "примерка чужой вещи не меняет свой билд");
     assert!(cmp.mine.groups.iter().any(|g| g.main && g.gems.iter().any(|x| x.name == "Spark")));
     // Забираем первый шаг: урон становится таким, как обещал путь, и шагов остаётся меньше.
     let first = cmp.steps[0].clone();

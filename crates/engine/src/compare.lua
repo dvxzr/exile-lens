@@ -68,6 +68,9 @@ local function snapshot()
 		main = build.mainSocketGroup,
 		sections = {},
 	}
+	local art = (spec.tree.ddsCoords or {})["ascendancy-background_1500_1500_BC7.dds.zst"] or {}
+	s.art_index = (s.ascendancy ~= "" and art["Classes" .. s.ascendancy]) or art["Classes" .. s.class]
+	s.tree_version = spec.tree.treeVersion
 	for _, slotName in ipairs(SLOTS) do
 		local item = equipped(slotName)
 		if item and item.base then
@@ -151,8 +154,10 @@ local function differing(mine, other)
 end
 
 local function public(s)
+	local alloc = {}
+	for id in pairs(s.alloc) do alloc[#alloc + 1] = id end
 	return { class = s.class, ascendancy = s.ascendancy, level = s.level, skill = s.skill, stats = s.stats, items = s.items,
-		notables = s.notables, points = s.points, groups = s.groups }
+		notables = s.notables, points = s.points, groups = s.groups, art_index = s.art_index, tree_version = s.tree_version, alloc = alloc }
 end
 
 local function restore(xml, name)
@@ -230,6 +235,14 @@ function lens.compare(otherXml)
 	end
 	return json.encode({ mine = public(mine), other = public(other), steps = steps, residual = residual,
 		only_mine = onlyMine, only_other = onlyOther })
+end
+
+-- Вещь другого билда, примеренная на свой: что она даст вместо надетой и вклад каждой её строки.
+function lens.compare_item(slotName)
+	local other = lens.other
+	local raw = other and other.raws[slotName]
+	if not raw then return json.encode({ slot = slotName, empty = true }) end
+	return lens.try_item(slotName, raw)
 end
 
 -- Переносит часть другого билда в свой. `all` заменяет билд целиком.

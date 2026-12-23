@@ -91,6 +91,11 @@ impl OverviewView {
         self.art_coming = false;
     }
 
+    /// Картина класса своего билда: её же показывает сравнение.
+    pub fn art(&self) -> Option<&egui::TextureHandle> {
+        self.art.as_ref()
+    }
+
     pub fn data(&self) -> Option<&OverviewData> {
         self.data.as_ref()
     }

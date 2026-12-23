@@ -242,6 +242,15 @@ T = {
 "side.maxhit": ["Largest hit you survive", "Який удар витримаєш", "Какой удар выдержит", "Plus gros coup encaissé", "Größter überlebter Treffer", "Mayor golpe que aguantas", "Maior golpe que você aguenta", "耐えられる最大ヒット", "버틸 수 있는 최대 타격", "ความเสียหายสูงสุดที่ทนได้", "可承受的最大一击", "可承受的最大一擊"],
 "ov.resist": ["Resist", "Опір", "Защита", "Rés.", "Wid.", "Res.", "Res.", "耐性", "저항", "ต้านทาน", "抗性", "抗性"],
 "ov.max": ["Max hit", "Макс.", "Макс.", "Max", "Max.", "Máx.", "Máx.", "最大", "최대", "สูงสุด", "最大", "最大"],
+"cmp.nav_stats": ["Stats", "Показники", "Показатели", "Statistiques", "Werte", "Estadísticas", "Atributos", "数値", "수치", "ค่าต่าง ๆ", "数值", "數值"],
+"cmp.nav_path": ["Path", "Шлях", "Путь", "Chemin", "Weg", "Camino", "Caminho", "道のり", "경로", "เส้นทาง", "路径", "路徑"],
+"cmp.click_hint": ["Click an item to open it here. Framed items differ between the builds.", "Натисни на річ, і вона відкриється тут. У рамці ті, що відрізняються.", "Нажми на вещь, и она откроется здесь. В рамке те, что отличаются.", "Clique sur un objet pour l'ouvrir ici. Les objets encadrés diffèrent entre les builds.", "Klicke auf einen Gegenstand, um ihn hier zu öffnen. Umrahmte unterscheiden sich.", "Pulsa un objeto para abrirlo aquí. Los enmarcados son distintos.", "Clique em um item para abri-lo aqui. Os emoldurados são diferentes.", "アイテムをクリックするとここに開きます。枠付きはビルド間で異なるものです。", "아이템을 클릭하면 여기에 열립니다. 테두리가 있는 것은 서로 다른 아이템입니다.", "คลิกไอเทมเพื่อเปิดที่นี่ ไอเทมที่มีกรอบคือชิ้นที่ต่างกัน", "点击物品即可在此打开。带边框的是两个构筑不同的物品。", "點擊物品即可在此開啟。帶邊框的是兩個構築不同的物品。"],
+"cmp.same_item": ["You have the same item.", "У тебе така сама річ.", "У тебя такая же вещь.", "Tu as le même objet.", "Du hast denselben Gegenstand.", "Tienes el mismo objeto.", "Você tem o mesmo item.", "同じアイテムを持っています。", "같은 아이템을 가지고 있습니다.", "คุณมีไอเทมเดียวกัน", "你有相同的物品。", "你有相同的物品。"],
+"cmp.open_tree": ["Open the tree", "Відкрити дерево", "Открыть дерево", "Ouvrir l'arbre", "Baum öffnen", "Abrir el árbol", "Abrir a árvore", "ツリーを開く", "트리 열기", "เปิดทรี", "打开天赋树", "開啟天賦樹"],
+"cmp.tree_common": ["In both", "В обох", "У обоих", "Dans les deux", "In beiden", "En ambos", "Em ambos", "両方", "양쪽 모두", "มีทั้งคู่", "两者都有", "兩者都有"],
+"cmp.tree_mine": ["Only yours", "Лише в тебе", "Только у тебя", "Seulement toi", "Nur bei dir", "Solo tú", "Só você", "自分だけ", "나만", "เฉพาะคุณ", "仅你", "僅你"],
+"cmp.tree_other": ["Only the other build", "Лише в іншого білда", "Только у другого билда", "Seulement l'autre build", "Nur der andere Build", "Solo el otro build", "Só o outro build", "相手だけ", "다른 빌드만", "เฉพาะบิลด์อื่น", "仅对方", "僅對方"],
+"cmp.tree_hint": ["Clicking a node takes it into your build.", "Клік по вузлу бере його у твій білд.", "Клик по узлу берёт его в твой билд.", "Cliquer sur un nœud le prend dans ton build.", "Ein Klick auf einen Knoten übernimmt ihn in deinen Build.", "Al pulsar un nodo lo tomas en tu build.", "Clicar em um nó o adiciona ao seu build.", "ノードをクリックすると自分のビルドに取得します。", "노드를 클릭하면 내 빌드에 찍힙니다.", "คลิกโหนดเพื่อนำมาใส่บิลด์ของคุณ", "点击节点即可点入你的构筑。", "點擊節點即可點入你的構築。"],
 }
 out = os.path.join(os.path.dirname(__file__), "..", "crates", "app", "assets", "lang")
 for i, code in enumerate(L):

@@ -50,6 +50,9 @@ pub struct Start {
     pub compare: Option<String>,
     /// После сравнения забрать эту часть, тем же путём, что и кнопка.
     pub take_part: Option<String>,
+    /// В сравнении открыть вещи этого слота или дерево окном.
+    pub compare_slot: Option<String>,
+    pub compare_tree: bool,
     /// Открыть условия боя и сразу включить этот переключатель.
     pub conditions: bool,
     pub switch: Option<String>,
@@ -125,6 +128,8 @@ struct App {
     damage: DamageView,
     compare: CompareView,
     config: ConfigView,
+    /// Дерево открыто окном поверх сравнения.
+    tree_popup: bool,
     overview: OverviewView,
     start_switch: Option<String>,
     tab: Tab,
@@ -179,8 +184,16 @@ impl App {
                 items
             },
             damage: DamageView::default(),
-            compare: CompareView::with_code(start.compare.clone()),
+            compare: {
+                let mut compare = CompareView::with_code(start.compare.clone());
+                if let Some(slot) = start.compare_slot.clone() {
+                    compare.open_slot(slot);
+                }
+                compare.tree_now = start.compare_tree;
+                compare
+            },
             config: ConfigView::default(),
+            tree_popup: false,
             overview: OverviewView::default(),
             start_switch: start.switch,
             tab: if start.tree {
@@ -276,8 +289,18 @@ impl App {
                         self.worker.send(Cmd::SetConfig(var, serde_json::Value::Bool(true)));
                     }
                 }
-                Reply::Compared(data) => {
-                    self.compare.set(*data);
+                Reply::OtherArt(w, h, rgba) => self.compare.set_other_art(ctx, w, h, &rgba),
+                Reply::CompareCards(left, right) => self.compare.set_cards(left, right),
+                Reply::Compared(data, art_coming) => {
+                    self.compare.set(*data, art_coming);
+                    // Окно дерева показывает узлы другого билда: после пересчёта они могли измениться.
+                    if self.tree_popup {
+                        if let Some(tree) = &mut self.tree {
+                            if let Some(nodes) = self.compare.other_nodes() {
+                                tree.set_overlay_keep_view(nodes);
+                            }
+                        }
+                    }
                     if let Some(part) = self.start_take_part.take() {
                         self.busy = true;
                         self.worker.send(Cmd::Take(part));
@@ -307,7 +330,12 @@ impl App {
             Tab::Items => !self.busy && self.items.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
-            Tab::Compare => !self.busy && self.start_take_part.is_none() && self.compare.settled(),
+            Tab::Compare => {
+                !self.busy
+                    && self.start_take_part.is_none()
+                    && self.compare.settled()
+                    && (!self.tree_popup || self.tree.as_ref().is_some_and(|t| t.settled()))
+            }
             Tab::Overview => !self.busy && self.overview.settled(),
             Tab::Numbers => true,
         };
@@ -358,10 +386,54 @@ impl eframe::App for App {
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(22, 18)))
             .show(ui, |ui| self.side(ui));
         egui::CentralPanel::default().frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22))).show(ui, |ui| self.center(ui));
+        self.tree_window(&ctx);
     }
 }
 
 impl App {
+    /// Дерево окном поверх сравнения: два билда наложены друг на друга.
+    fn tree_window(&mut self, ctx: &egui::Context) {
+        if !self.tree_popup {
+            return;
+        }
+        let Some(tree) = &mut self.tree else { return };
+        if self.tab != Tab::Compare {
+            tree.set_overlay(None);
+            self.tree_popup = false;
+            return;
+        }
+        let size = ctx.content_rect().size() - egui::vec2(110.0, 110.0);
+        let frame = Frame::new().fill(BG).stroke(Stroke::new(1.0, LINE)).corner_radius(12).inner_margin(Margin::same(16));
+        let mut close = false;
+        let tr = &self.tr;
+        let modal = egui::Modal::new(egui::Id::unique("tree-window")).frame(frame).show(ctx, |ui| {
+            ui.set_min_size(size);
+            ui.set_max_size(size);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr.t("cmp.part_tree")).family(display()).size(19.0).variation("wght", 500.0));
+                ui.label(RichText::new(tr.t("cmp.tree_hint")).size(13.0).color(DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tr.t("import.close")).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            tree.ui(ui, tr)
+        });
+        if let Some(id) = modal.inner.toggle {
+            self.busy = true;
+            self.worker.send(Cmd::Toggle(id));
+        }
+        if let Some(id) = modal.inner.preview {
+            self.worker.send(Cmd::Preview(id));
+        }
+        if close || modal.should_close() {
+            tree.set_overlay(None);
+            self.tree_popup = false;
+        }
+    }
+
     fn top(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
             ui.label(RichText::new("Exile Lens").family(display()).size(19.0).variation("wght", 500.0));
@@ -584,7 +656,16 @@ impl App {
             return;
         }
         if self.tab == Tab::Compare {
-            let wish = self.compare.ui(ui, &self.tr, &mut self.art, self.busy);
+            let wish = self.compare.ui(ui, &self.tr, &mut self.art, self.overview.art(), self.busy);
+            if let Some((left, right)) = wish.cards {
+                self.worker.send(Cmd::CompareCards(left, right));
+            }
+            if wish.open_tree {
+                if let (Some(tree), Some(nodes)) = (&mut self.tree, self.compare.other_nodes()) {
+                    tree.set_overlay(Some(nodes));
+                    self.tree_popup = true;
+                }
+            }
             if let Some(code) = wish.compare {
                 self.error = None;
                 self.worker.send(Cmd::Compare(code));

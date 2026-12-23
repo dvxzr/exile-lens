@@ -1,12 +1,12 @@
 //! Экран сравнения: свой билд слева, другой справа, показатели посередине, ниже путь к другому билду.
 
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
-use exile_lens_engine::{BuildSide, Comparison, PathStep, SideItem};
+use exile_lens_engine::{BuildSide, Comparison, ItemDetail, PathStep, SideItem};
 
 use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
-use crate::items_view::{rarity, slot_key};
+use crate::items_view::{card, rarity, slot_key};
 use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
 
 const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
@@ -17,6 +17,10 @@ const OTHER: Color32 = WARN;
 pub struct Wish {
     pub compare: Option<String>,
     pub take: Option<String>,
+    /// Открыть вещи: слот своей слева и слот чужой справа.
+    pub cards: Option<(Option<String>, Option<String>)>,
+    /// Открыть дерево окном с наложением двух билдов.
+    pub open_tree: bool,
 }
 
 #[derive(Default)]
@@ -28,6 +32,16 @@ pub struct CompareView {
     asked: bool,
     /// Показанное сравнение посчитано для текущего состояния своего билда.
     fresh: bool,
+    other_art: Option<egui::TextureHandle>,
+    art_coming: bool,
+    /// Какие слоты открыты слева и справа и карточки для них.
+    open: (Option<String>, Option<String>),
+    cards: (Option<ItemDetail>, Option<ItemDetail>),
+    cards_asked: bool,
+    /// К какому разделу прокрутить в этом кадре.
+    jump: Option<usize>,
+    /// Открыть дерево сразу после сравнения. Нужно для снимков окна.
+    pub tree_now: bool,
 }
 
 impl CompareView {
@@ -39,11 +53,34 @@ impl CompareView {
     pub fn invalidate(&mut self) {
         self.asked = false;
         self.fresh = false;
+        self.cards_asked = false;
     }
 
-    pub fn set(&mut self, data: Comparison) {
+    pub fn set(&mut self, data: Comparison, art_coming: bool) {
         self.data = Some(data);
         self.fresh = true;
+        self.art_coming = art_coming;
+    }
+
+    pub fn set_other_art(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: &[u8]) {
+        let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], rgba);
+        self.other_art = Some(ctx.load_texture("other-class-art", image, egui::TextureOptions::LINEAR));
+        self.art_coming = false;
+    }
+
+    pub fn set_cards(&mut self, left: Option<ItemDetail>, right: Option<ItemDetail>) {
+        self.cards = (left, right);
+    }
+
+    /// Открывает слот с обеих сторон. Нужно для снимков окна.
+    pub fn open_slot(&mut self, slot: String) {
+        self.open = (Some(slot.clone()), Some(slot));
+        self.cards_asked = false;
+    }
+
+    /// Узлы дерева другого билда: для наложения в окне дерева.
+    pub fn other_nodes(&self) -> Option<std::collections::HashSet<u32>> {
+        self.data.as_ref().map(|c| c.other.alloc.iter().copied().collect())
     }
 
     /// Сравнить не получилось: возвращаемся к вводу кода.
@@ -54,10 +91,11 @@ impl CompareView {
     }
 
     pub fn settled(&self) -> bool {
-        self.code.is_none() || (self.asked && self.fresh)
+        let cards = (self.open.0.is_none() || self.cards.0.is_some()) && (self.open.1.is_none() || self.cards.1.is_some());
+        self.code.is_none() || (self.asked && self.fresh && !self.art_coming && cards && !self.tree_now)
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, busy: bool) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, my_art: Option<&egui::TextureHandle>, busy: bool) -> Wish {
         let mut wish = Wish::default();
         let Some(code) = self.code.clone() else {
             self.ask_code(ui, tr);
@@ -75,24 +113,104 @@ impl CompareView {
             ui.label(RichText::new(tr.t("cmp.loading")).color(DIM));
             return wish;
         };
+        if self.fresh && !self.cards_asked && (self.open.0.is_some() || self.open.1.is_some()) {
+            self.cards_asked = true;
+            wish.cards = Some(self.open.clone());
+        }
+        if self.tree_now && self.fresh {
+            self.tree_now = false;
+            wish.open_tree = true;
+        }
+
+        // Закреплённая шапка: оба билда и переходы по разделам.
+        let sections = ["cmp.nav_stats", "cmp.nav_path", "cmp.skills", "tab.items", "tab.tree"];
+        ui.horizontal(|ui| {
+            dot(ui, INK);
+            ui.label(RichText::new(tr.t("cmp.mine")).variation("wght", 500.0));
+            ui.label(RichText::new(tr.num(c.mine.dps(), 0)).family(display()).size(17.0));
+            ui.add_space(24.0);
+            for (i, key) in sections.iter().enumerate() {
+                if ui.add(egui::Button::new(RichText::new(tr.t(key)).color(MID)).frame(false)).clicked() {
+                    self.jump = Some(i);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                dot(ui, OTHER);
+                ui.label(RichText::new(tr.t("cmp.other")).color(OTHER).variation("wght", 500.0));
+                ui.label(RichText::new(tr.num(c.other.dps(), 0)).family(display()).size(17.0));
+            });
+        });
+        ui.separator();
+        ui.add_space(6.0);
+
+        let differing: Vec<&str> =
+            c.steps.iter().map(|s| s.part.as_str()).filter(|p| !matches!(*p, "tree" | "skills" | "config")).collect();
+        let jump = self.jump.take();
+        let landing = |ui: &mut egui::Ui, index: usize| {
+            if jump == Some(index) {
+                ui.scroll_to_cursor(Some(egui::Align::TOP));
+            }
+        };
         let mut reset = false;
+        let mut clicked: Option<(bool, String)> = None;
+        let mut close: Option<bool> = None;
+        let open = self.open.clone();
+        let cards = &self.cards;
+        let other_art = self.other_art.as_ref();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(940.0));
+            ui.set_max_width(ui.available_width().min(1000.0));
+            landing(ui, 0);
             let width = ui.available_width();
-            let side = ((width - 300.0) / 2.0 - 16.0).max(180.0);
+            let side = ((width - 300.0) / 2.0 - 16.0).max(200.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 let column = egui::Layout::top_down(egui::Align::Min);
-                ui.allocate_ui_with_layout(Vec2::new(side, 0.0), column, |ui| side_card(ui, tr, &c.mine, "cmp.mine", INK));
+                ui.allocate_ui_with_layout(Vec2::new(side, 0.0), column, |ui| {
+                    hero_card(ui, tr, my_art, &c.mine, "cmp.mine", INK);
+                    if let Some(slot) = icons(ui, tr, art, &c.mine, &differing, open.0.as_deref(), INK) {
+                        clicked = Some((true, slot));
+                    }
+                    ui.label(RichText::new(tr.t("cmp.click_hint")).size(13.0).color(DIM));
+                });
                 ui.allocate_ui_with_layout(Vec2::new(300.0, 0.0), column, |ui| stats(ui, tr, c));
-                ui.allocate_ui_with_layout(Vec2::new(side, 0.0), column, |ui| side_card(ui, tr, &c.other, "cmp.other", OTHER));
+                ui.allocate_ui_with_layout(Vec2::new(side, 0.0), column, |ui| {
+                    hero_card(ui, tr, other_art, &c.other, "cmp.other", OTHER);
+                    if let Some(slot) = icons(ui, tr, art, &c.other, &differing, open.1.as_deref(), OTHER) {
+                        clicked = Some((false, slot));
+                    }
+                    if ui.add(egui::Button::new(RichText::new(tr.t("cmp.change")).size(13.0).color(MID)).frame(false)).clicked() {
+                        reset = true;
+                    }
+                });
             });
-            ui.add_space(6.0);
-            if ui.add(egui::Button::new(RichText::new(tr.t("cmp.change")).color(MID)).frame(false)).clicked() {
-                reset = true;
+            // Открытые вещи стоят парой во всю ширину: своя слева, чужая справа.
+            if open.0.is_some() || open.1.is_some() {
+                ui.columns(2, |cols| {
+                    if let Some(card) = cards.0.as_ref().filter(|_| open.0.is_some()) {
+                        if opened(&mut cols[0], tr, art, card, "items.gives", "items.nothing", |_| {}) {
+                            close = Some(true);
+                        }
+                    }
+                    if let (Some(slot), Some(card)) = (&open.1, &cards.1) {
+                        let differs = differing.contains(&slot.as_str());
+                        let footer = |ui: &mut egui::Ui| {
+                            if differs {
+                                if ui.add_enabled(!busy, egui::Button::new(tr.t("cmp.take"))).clicked() {
+                                    wish.take = Some(slot.clone());
+                                }
+                            } else {
+                                ui.label(RichText::new(tr.t("cmp.same_item")).color(DIM));
+                            }
+                        };
+                        if opened(&mut cols[1], tr, art, card, "items.trial_title", "items.same", footer) {
+                            close = Some(false);
+                        }
+                    }
+                });
             }
 
             ui.add_space(20.0);
+            landing(ui, 1);
             ui.label(RichText::new(tr.t("cmp.path")).family(display()).size(22.0).variation("wght", 500.0));
             if c.steps.is_empty() {
                 ui.label(RichText::new(tr.t("cmp.same")).color(DIM));
@@ -118,11 +236,17 @@ impl CompareView {
                 });
             }
 
-            let slots: Vec<&str> =
-                c.steps.iter().map(|s| s.part.as_str()).filter(|p| !matches!(*p, "tree" | "skills" | "config")).collect();
-            if !slots.is_empty() {
+            landing(ui, 2);
+            section(ui, tr.t("cmp.skills"));
+            ui.columns(2, |cols| {
+                skills(&mut cols[0], tr, &c.mine);
+                skills(&mut cols[1], tr, &c.other);
+            });
+
+            landing(ui, 3);
+            if !differing.is_empty() {
                 section(ui, tr.t("cmp.items"));
-                for slot in slots {
+                for slot in &differing {
                     ui.columns(2, |cols| {
                         item_card(&mut cols[0], tr, art, slot, c.mine.item(slot));
                         item_card(&mut cols[1], tr, art, slot, c.other.item(slot));
@@ -131,13 +255,12 @@ impl CompareView {
                 }
             }
 
-            section(ui, tr.t("cmp.skills"));
-            ui.columns(2, |cols| {
-                skills(&mut cols[0], tr, &c.mine);
-                skills(&mut cols[1], tr, &c.other);
-            });
-
+            landing(ui, 4);
             section(ui, tr.t("cmp.tree"));
+            if ui.button(tr.t("cmp.open_tree")).clicked() {
+                wish.open_tree = true;
+            }
+            ui.add_space(6.0);
             ui.columns(2, |cols| {
                 names(&mut cols[0], tr, "cmp.only_mine", &c.only_mine, INK);
                 names(&mut cols[1], tr, "cmp.only_other", &c.only_other, OTHER);
@@ -148,8 +271,42 @@ impl CompareView {
             self.code = None;
             self.data = None;
             self.asked = false;
+            self.open = (None, None);
+            self.cards = (None, None);
+        }
+        // Нажатие на вещь открывает её на своей стороне. Если другая сторона пуста, там открывается тот же слот.
+        if let Some((mine, slot)) = clicked {
+            let (this, that) = if mine { (&mut self.open.0, &mut self.open.1) } else { (&mut self.open.1, &mut self.open.0) };
+            if this.as_deref() == Some(slot.as_str()) {
+                *this = None;
+            } else {
+                if that.is_none() {
+                    *that = Some(slot.clone());
+                }
+                *this = Some(slot);
+            }
+            self.refresh_cards();
+        }
+        if let Some(mine) = close {
+            if mine {
+                self.open.0 = None;
+            } else {
+                self.open.1 = None;
+            }
+            self.refresh_cards();
         }
         wish
+    }
+
+    /// Открытые слоты изменились: убираем карточки закрытых и просим новые.
+    fn refresh_cards(&mut self) {
+        if self.open.0.as_deref() != self.cards.0.as_ref().map(|c| c.slot.as_str()) {
+            self.cards.0 = None;
+        }
+        if self.open.1.as_deref() != self.cards.1.as_ref().map(|c| c.slot.as_str()) {
+            self.cards.1 = None;
+        }
+        self.cards_asked = false;
     }
 
     fn ask_code(&mut self, ui: &mut egui::Ui, tr: &Tr) {
@@ -180,21 +337,119 @@ fn class_line(tr: &Tr, b: &BuildSide) -> String {
     tr.f("app.level", &[("class", &class), ("level", &b.level.to_string())])
 }
 
-fn side_card(ui: &mut egui::Ui, tr: &Tr, b: &BuildSide, title: &str, color: Color32) {
-    Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(tr.t(title)).color(color).variation("wght", 500.0));
-        ui.label(RichText::new(class_line(tr, b)).size(13.0).color(DIM));
-        ui.add_space(10.0);
-        ui.label(RichText::new(tr.num(b.dps(), 0)).family(display()).size(44.0).variation("wght", 500.0));
-        let skill = if b.skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&b.skill) };
-        ui.label(RichText::new(format!("{skill}{}", tr.t("side.dps"))).size(13.0).color(DIM));
-        ui.add_space(8.0);
-        for item in &b.items {
-            ui.label(RichText::new(tr.name(&item.name)).size(13.0).color(rarity(&item.rarity).1));
+fn dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 14.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, color);
+}
+
+/// Плашка билда: картина класса, чей это билд, класс и урон.
+fn hero_card(ui: &mut egui::Ui, tr: &Tr, art: Option<&egui::TextureHandle>, b: &BuildSide, title: &str, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 10.0, PANEL);
+    if let Some(art) = art {
+        let part = (rect.height() / rect.width()).min(1.0);
+        let top = (0.36 - part / 2.0).clamp(0.0, 1.0 - part);
+        egui::Image::new(art)
+            .uv(Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + part)))
+            .corner_radius(10)
+            .paint_at(ui, rect);
+        // Слева затемнение под текст.
+        let mut shade = egui::Mesh::default();
+        let dark = Color32::from_rgba_unmultiplied(10, 10, 10, 240);
+        let clear = Color32::from_rgba_unmultiplied(10, 10, 10, 0);
+        for (x, c) in [(rect.left(), dark), (rect.left() + rect.width() * 0.75, clear)] {
+            shade.colored_vertex(egui::pos2(x, rect.top()), c);
+            shade.colored_vertex(egui::pos2(x, rect.bottom()), c);
         }
+        shade.add_triangle(0, 1, 2);
+        shade.add_triangle(1, 2, 3);
+        ui.painter().add(shade);
+    }
+    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let at = |dy: f32| egui::pos2(rect.left() + 18.0, rect.top() + dy);
+    let p = ui.painter();
+    p.text(at(16.0), egui::Align2::LEFT_TOP, tr.t(title), egui::FontId::proportional(15.0), color);
+    p.text(at(38.0), egui::Align2::LEFT_TOP, class_line(tr, b), egui::FontId::proportional(13.0), MID);
+    p.text(at(104.0), egui::Align2::LEFT_TOP, tr.num(b.dps(), 0), egui::FontId::new(44.0, display()), INK);
+    let skill = if b.skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&b.skill) };
+    p.text(at(158.0), egui::Align2::LEFT_TOP, format!("{skill}{}", tr.t("side.dps")), egui::FontId::proportional(13.0), MID);
+}
+
+/// Вещи билда значками. Возвращает слот, на который нажали.
+fn icons(
+    ui: &mut egui::Ui,
+    tr: &Tr,
+    art: &mut Art,
+    b: &BuildSide,
+    differing: &[&str],
+    open: Option<&str>,
+    color: Color32,
+) -> Option<String> {
+    const SLOTS: [&str; 10] = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
+    let mut clicked = None;
+    ui.add_space(8.0);
+    let cell = ((ui.available_width() - 4.0 * 6.0) / 5.0).floor();
+    for row in SLOTS.chunks(5) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for slot in row {
+                let item = b.item(slot);
+                let selected = open == Some(*slot);
+                let stroke = if selected {
+                    Stroke::new(1.5, color)
+                } else if differing.contains(slot) {
+                    Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4e))
+                } else {
+                    Stroke::NONE
+                };
+                let inner = Frame::new().fill(FIELD).stroke(stroke).corner_radius(8).inner_margin(Margin::same(5)).show(ui, |ui| {
+                    art.item(ui, item.map_or("", |i| i.base.as_str()), Vec2::new(cell - 10.0, 52.0));
+                });
+                let name = item.map_or_else(|| tr.t("items.empty").to_owned(), |i| tr.name(&i.name).to_owned());
+                let response = inner.response.interact(egui::Sense::click()).on_hover_text(format!("{}: {name}", tr.t(slot_key(slot))));
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if response.clicked() && item.is_some() {
+                    clicked = Some((*slot).to_owned());
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
+    clicked
+}
+
+/// Открытая вещь: карточка с вкладом каждой строки, под ней то, что нужно этой стороне. Возвращает, нажали ли «закрыть».
+fn opened(
+    ui: &mut egui::Ui,
+    tr: &Tr,
+    art: &mut Art,
+    d: &ItemDetail,
+    title: &str,
+    nothing: &str,
+    footer: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let mut close = false;
+    ui.add_space(8.0);
+    Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(14)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if d.empty {
+            ui.label(RichText::new(tr.t("items.empty")).color(DIM));
+        } else {
+            card(ui, tr, art, d, title, nothing);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            footer(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(RichText::new(tr.t("import.close")).color(MID)).frame(false)).clicked() {
+                    close = true;
+                }
+            });
+        });
     });
+    close
 }
 
 /// Показатели двух билдов друг напротив друга. Большее значение яркое, полоска тянется к тому, у кого больше.

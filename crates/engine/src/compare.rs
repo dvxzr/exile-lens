@@ -53,6 +53,13 @@ pub struct BuildSide {
     pub points: u32,
     #[serde(default, deserialize_with = "list_or_empty")]
     pub groups: Vec<SideGroup>,
+    /// Номер картины класса для [`crate::class_art`] и версия дерева, в чьих данных она лежит.
+    pub art_index: Option<u32>,
+    #[serde(default)]
+    pub tree_version: String,
+    /// Номера всех взятых узлов дерева.
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub alloc: Vec<u32>,
 }
 
 impl BuildSide {
@@ -123,6 +130,19 @@ impl Engine {
             }
         }
         Ok(c)
+    }
+
+    /// Вещь другого билда, примеренная на свой: что она даст вместо надетой и вклад каждой строки.
+    pub fn compare_item(&self, slot: &str) -> Result<crate::ItemDetail> {
+        let mlua::Value::String(text) = self.call_lens_text("compare_item", &[slot])? else {
+            bail!("the engine returned no item of the other build");
+        };
+        let mut d: crate::ItemDetail =
+            serde_json::from_slice(&text.as_bytes()).map_err(|e| anyhow!("the engine returned an item that cannot be read: {e}"))?;
+        for line in &mut d.lines {
+            line.text = strip_colors(&line.text);
+        }
+        Ok(d)
     }
 
     /// Переносит часть последнего сравнённого билда в свой: слот вещи, `tree`, `skills`, `config` или `all`.
