@@ -1,0 +1,303 @@
+//! Обзор билда: картина класса, что держит урон и что его поднимет, снаряжение и умения.
+
+use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
+use exile_lens_engine::{DamageBreakdown, Overview, SlotInfo, StatChange};
+
+use crate::gains::changes;
+use crate::i18n::Tr;
+use crate::items_view::{rarity, slot_key};
+use crate::ui::{display, BG, DIM, FIELD, INK, LINE, MID, UP};
+
+const TILE: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
+const TRACK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x21);
+const BAR: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xcf);
+
+/// Всё, что обзор получает от движка за один раз.
+pub struct OverviewData {
+    pub overview: Overview,
+    pub damage: DamageBreakdown,
+    pub slots: Vec<SlotInfo>,
+}
+
+/// Куда пользователь хочет перейти из обзора.
+pub enum Go {
+    Slot(String),
+    MainSkill(u32),
+}
+
+#[derive(Default)]
+pub struct Wish {
+    pub go: Option<Go>,
+}
+
+#[derive(Default)]
+pub struct OverviewView {
+    data: Option<OverviewData>,
+    art: Option<egui::TextureHandle>,
+    asked: bool,
+    fresh: bool,
+    /// Картина класса уже в пути от движка.
+    art_coming: bool,
+}
+
+/// Цвет вида урона, один и тот же во всей программе.
+pub fn element_color(kind: &str) -> Color32 {
+    match kind {
+        "Lightning" => Color32::from_rgb(0xee, 0xdb, 0x8c),
+        "Cold" => Color32::from_rgb(0x8f, 0xc3, 0xf0),
+        "Fire" => Color32::from_rgb(0xf0, 0xa0, 0x80),
+        "Chaos" => Color32::from_rgb(0xd3, 0xa0, 0xdd),
+        _ => Color32::from_rgb(0xc9, 0xc4, 0xba),
+    }
+}
+
+pub fn element_key(kind: &str) -> &'static str {
+    match kind {
+        "Lightning" => "res.lightning",
+        "Cold" => "res.cold",
+        "Fire" => "res.fire",
+        "Chaos" => "res.chaos",
+        _ => "elem.physical",
+    }
+}
+
+/// На сколько процентов изменился урон в секунду.
+fn dps_change(list: &[StatChange]) -> f64 {
+    list.iter().find(|c| c.key == "CombinedDPS").map_or(0.0, |c| (c.after / c.before.max(1e-9) - 1.0) * 100.0)
+}
+
+impl OverviewView {
+    /// Билд изменился: обзор нужно посчитать заново.
+    pub fn invalidate(&mut self) {
+        self.asked = false;
+        self.fresh = false;
+    }
+
+    pub fn reset(&mut self) {
+        self.data = None;
+        self.invalidate();
+    }
+
+    pub fn set(&mut self, data: OverviewData, art_coming: bool) {
+        self.data = Some(data);
+        self.fresh = true;
+        self.art_coming = art_coming;
+    }
+
+    pub fn set_art(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: &[u8]) {
+        let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], rgba);
+        self.art = Some(ctx.load_texture("class-art", image, egui::TextureOptions::LINEAR));
+        self.art_coming = false;
+    }
+
+    pub fn data(&self) -> Option<&OverviewData> {
+        self.data.as_ref()
+    }
+
+    pub fn settled(&self) -> bool {
+        self.asked && self.fresh && !self.art_coming
+    }
+
+    /// Нужно ли запросить обзор у движка. Левая колонка показывает его данные на всех вкладках.
+    pub fn wants_load(&mut self) -> bool {
+        let ask = !self.asked;
+        self.asked = true;
+        ask
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, name: &str, class_line: &str, busy: bool) -> Wish {
+        let mut wish = Wish::default();
+        let Some(data) = &self.data else {
+            ui.label(RichText::new(tr.t("ov.loading")).color(DIM));
+            return wish;
+        };
+        egui::Panel::right("overview-gear")
+            .exact_size(440.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().inner_margin(Margin { left: 22, right: 0, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("ov-gear").show(ui, |ui| {
+                    gear(ui, tr, &data.slots, &mut wish);
+                    ui.add_space(18.0);
+                    skills(ui, tr, &data.overview, busy, &mut wish);
+                });
+            });
+        egui::ScrollArea::vertical().id_salt("ov-main").auto_shrink([false, false]).show(ui, |ui| {
+            hero(ui, self.art.as_ref(), name, class_line);
+            ui.add_space(18.0);
+            ui.columns(2, |cols| {
+                let mut drops: Vec<(String, f64)> = Vec::new();
+                let tree = dps_change(&data.overview.tree);
+                if data.overview.tree_points > 0 {
+                    drops.push((tr.t("ov.tree").to_owned(), tree));
+                }
+                for item in data.slots.iter().filter_map(|s| s.item.as_ref()) {
+                    drops.push((tr.name(&item.name).to_owned(), dps_change(&item.changes)));
+                }
+                // Вклад показан как потеря: сколько урона пропадёт, если это убрать.
+                let mut drops: Vec<(String, f64)> =
+                    drops.into_iter().map(|(l, gain)| (l, gain / (100.0 + gain) * 100.0)).filter(|d| d.1 > 0.5).collect();
+                drops.sort_by(|a, b| b.1.total_cmp(&a.1));
+                bars(&mut cols[0], tr, tr.t("ov.drops"), &drops, "−", MID);
+
+                let mut raises: Vec<(String, f64)> = data
+                    .overview
+                    .boosts
+                    .iter()
+                    .map(|b| (tr.t(&format!("boost.{}", b.kind)).to_owned(), dps_change(&b.changes)))
+                    .filter(|r| r.1 > 0.05)
+                    .collect();
+                raises.sort_by(|a, b| b.1.total_cmp(&a.1));
+                bars(&mut cols[1], tr, tr.t("ov.raises"), &raises, "+", UP);
+            });
+            ui.add_space(20.0);
+        });
+        wish
+    }
+}
+
+/// Картина класса с названием билда поверх. Без картины остаётся тёмная плашка.
+fn hero(ui: &mut egui::Ui, art: Option<&egui::TextureHandle>, name: &str, class_line: &str) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 240.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 10.0, TILE);
+    if let Some(art) = art {
+        // Картина квадратная: берём полосу по ширине плашки вокруг лица персонажа.
+        let part = (rect.height() / rect.width()).min(1.0);
+        let top = (0.36 - part / 2.0).clamp(0.0, 1.0 - part);
+        let uv = Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + part));
+        egui::Image::new(art).uv(uv).corner_radius(10).paint_at(ui, rect);
+        // Слева затемнение, чтобы текст читался.
+        let mut shade = egui::Mesh::default();
+        let dark = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), 235);
+        let clear = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), 0);
+        let mid = rect.left() + rect.width() * 0.62;
+        for (x, color) in [(rect.left(), dark), (mid, clear)] {
+            shade.colored_vertex(egui::pos2(x, rect.top()), color);
+            shade.colored_vertex(egui::pos2(x, rect.bottom()), color);
+        }
+        shade.add_triangle(0, 1, 2);
+        shade.add_triangle(1, 2, 3);
+        ui.painter().add(shade);
+    }
+    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let text = egui::pos2(rect.left() + 22.0, rect.bottom() - 54.0);
+    ui.painter().text(text, egui::Align2::LEFT_TOP, name, egui::FontId::new(24.0, display()), INK);
+    ui.painter().text(text + Vec2::new(0.0, 30.0), egui::Align2::LEFT_TOP, class_line, egui::FontId::proportional(13.5), MID);
+}
+
+/// Список с полосками: название, процент и доля от самого большого.
+fn bars(ui: &mut egui::Ui, tr: &Tr, title: &str, rows: &[(String, f64)], sign: &str, color: Color32) {
+    ui.label(RichText::new(title).size(17.0).variation("wght", 500.0));
+    ui.add_space(4.0);
+    let max = rows.iter().map(|r| r.1).fold(1e-9, f64::max);
+    for (label, value) in rows.iter().take(6) {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(format!("{sign}{}%", tr.num(*value, 1))).color(color));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(label).color(INK)).truncate());
+                });
+            });
+        });
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
+        let track = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 3.0));
+        ui.painter().rect_filled(track, 1.5, TRACK);
+        ui.painter().rect_filled(Rect::from_min_size(track.min, Vec2::new(track.width() * (*value / max) as f32, 3.0)), 1.5, BAR);
+        ui.add_space(4.0);
+    }
+}
+
+/// Снаряжение сеткой, как на кукле персонажа. Нажатие ведёт к вещи.
+fn gear(ui: &mut egui::Ui, tr: &Tr, slots: &[SlotInfo], wish: &mut Wish) {
+    const COLUMNS: [&[&str]; 3] =
+        [&["Weapon 1", "Gloves", "Ring 1"], &["Helmet", "Body Armour", "Amulet", "Belt"], &["Weapon 2", "Boots", "Ring 2"]];
+    ui.columns(3, |cols| {
+        for (col, names) in cols.iter_mut().zip(COLUMNS) {
+            col.spacing_mut().item_spacing.y = 8.0;
+            for name in names {
+                let Some(slot) = slots.iter().find(|s| s.slot == *name) else { continue };
+                let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(11, 9)).show(col, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(58.0);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(RichText::new(tr.t(slot_key(&slot.slot))).size(12.5).color(DIM));
+                    match &slot.item {
+                        Some(item) => {
+                            ui.add(
+                                egui::Label::new(RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0))
+                                    .truncate(),
+                            );
+                            if let Some((gain, _)) = changes(&item.changes, tr).into_iter().next() {
+                                ui.add(egui::Label::new(RichText::new(gain).size(12.5).color(UP)).truncate());
+                            }
+                        }
+                        None => {
+                            ui.label(RichText::new(tr.t("items.empty")).color(MID));
+                        }
+                    }
+                });
+                let response = inner.response.interact(egui::Sense::click());
+                if response.hovered() {
+                    col.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    col.painter().rect_stroke(response.rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+                }
+                if response.clicked() {
+                    wish.go = Some(Go::Slot(slot.slot.clone()));
+                }
+            }
+        }
+    });
+}
+
+/// Таблица умений. Нажатие делает умение основным.
+fn skills(ui: &mut egui::Ui, tr: &Tr, o: &Overview, busy: bool, wish: &mut Wish) {
+    const WIDTHS: [f32; 4] = [64.0, 48.0, 52.0, 56.0];
+    let header = ["ov.dps", "ov.crit", "ov.rate", "ov.hit"];
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(10.0);
+            for (key, w) in header.iter().zip(WIDTHS) {
+                ui.add_sized([w, 16.0], egui::Label::new(RichText::new(tr.t(key)).size(12.5).color(DIM)).halign(egui::Align::RIGHT));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add_space(10.0);
+                ui.label(RichText::new(tr.t("ov.skills")).size(12.5).color(DIM));
+            });
+        });
+    });
+    for s in &o.skills {
+        let inner = Frame::new()
+            .fill(if s.main { FIELD } else { Color32::TRANSPARENT })
+            .corner_radius(8)
+            .inner_margin(Margin::symmetric(10, 7))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cells = [tr.num(s.dps, 0), format!("{}%", tr.num(s.crit, 1)), tr.num(s.speed, 2), tr.num(s.hit, 0)];
+                        for (i, (text, w)) in cells.into_iter().zip(WIDTHS).enumerate() {
+                            let text = if i == 0 { RichText::new(text).variation("wght", 500.0) } else { RichText::new(text).color(MID) };
+                            ui.add_sized([w, 18.0], egui::Label::new(text).halign(egui::Align::RIGHT));
+                        }
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            let name = RichText::new(tr.name(&s.name)).variation("wght", if s.main { 500.0 } else { 400.0 });
+                            ui.add(egui::Label::new(name).truncate());
+                            if !s.supports.is_empty() {
+                                let list = s.supports.iter().map(|g| tr.name(g)).collect::<Vec<_>>().join(", ");
+                                ui.add(egui::Label::new(RichText::new(list).size(12.5).color(DIM)).truncate());
+                            }
+                        });
+                    });
+                });
+            });
+        let response = inner.response.interact(egui::Sense::click());
+        if !s.main && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if !s.main && !busy && response.clicked() {
+            wish.go = Some(Go::MainSkill(s.index));
+        }
+    }
+}

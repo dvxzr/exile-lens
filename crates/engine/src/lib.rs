@@ -21,14 +21,16 @@ mod craft;
 mod damage;
 mod icons;
 mod items;
+mod overview;
 mod tree;
 
 pub use compare::{BuildSide, Comparison, PathStep, SideGem, SideGroup, SideItem};
 pub use config::{ConfigChoice, ConfigOption, ConfigOptions};
 pub use craft::{CraftBase, CraftFamily, CraftPick, CraftTier, Crafted};
 pub use damage::{DamageBreakdown, DamageSource, DamageSources, DamageType, Step, StepKind};
-pub use icons::{build_icon_sheets, IconRef, IconSheet};
+pub use icons::{build_icon_sheets, class_art, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
+pub use overview::{Boost, MaxHit, Overview, SkillRow};
 pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
 
 /// Почему код билда не удалось прочитать. Окно показывает эти причины на языке пользователя.
@@ -58,6 +60,7 @@ const DAMAGE: &str = include_str!("damage.lua");
 const COMPARE: &str = include_str!("compare.lua");
 const CONFIG: &str = include_str!("config.lua");
 const CRAFT: &str = include_str!("craft.lua");
+const OVERVIEW: &str = include_str!("overview.lua");
 const DEMO_ITEMS: &str = include_str!("demo_items.txt");
 
 /// Короткая сводка по загруженному билду.
@@ -123,6 +126,7 @@ impl Engine {
         lx(lua.load(COMPARE).set_name("=exile-lens/compare.lua").exec())?;
         lx(lua.load(CONFIG).set_name("=exile-lens/config.lua").exec())?;
         lx(lua.load(CRAFT).set_name("=exile-lens/craft.lua").exec())?;
+        lx(lua.load(OVERVIEW).set_name("=exile-lens/overview.lua").exec())?;
         Ok(Engine { lua })
     }
 
@@ -142,7 +146,19 @@ impl Engine {
             end
             build.characterLevel = 90
             build.characterLevelAutoMode = false
-            build.skillsTab:PasteSocketGroup("Spark 20/0  1\n")
+            build.skillsTab:PasteSocketGroup("Spark 20/0  1\nPierce I 1/0  1\nControlled Destruction 1/0  1\nElemental Focus 1/0  1\nConsidered Casting 1/0  1\n")
+            build.skillsTab:PasteSocketGroup("Orb of Storms 20/0  1\nMagnified Area I 1/0  1\nShock Siphon 1/0  1\n")
+            build.skillsTab:PasteSocketGroup("Arc 20/0  1\nLongshot I 1/0  1\n")
+            build.skillsTab:PasteSocketGroup("Lightning Warp 20/0  1\n")
+            build.mainSocketGroup = 1
+            -- Несколько значимых узлов дерева: урон, скорость и защита.
+            for _, id in ipairs({ 51184, 61338, 3215, 3823, 36302, 2254, 19125, 44293, 9642 }) do
+                local node = build.spec.nodes[id]
+                if node and not node.alloc and node.path then
+                    build.spec:AllocNode(node)
+                end
+            end
+            build.spec:AddUndoState()
             "#,
         )?;
         self.recalc()?;
@@ -219,6 +235,10 @@ impl Engine {
             map.insert(k, v);
         }
         Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, stats: map })
+    }
+
+    pub(crate) fn lua(&self) -> &Lua {
+        &self.lua
     }
 
     fn lens_fn(&self, func: &str) -> Result<mlua::Function> {

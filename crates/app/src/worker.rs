@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown, Engine, IconRef, IconSheet,
-    ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
+    build_icon_sheets, class_art, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown, Engine, IconRef,
+    IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -33,6 +33,10 @@ pub enum Cmd {
     Take(String),
     /// Прочитать условия боя.
     Config,
+    /// Обзор билда: анализ, разбор урона и снаряжение одним ответом.
+    Overview,
+    /// Сделать умение основным.
+    MainSkill(u32),
     /// Базы вещей для слота.
     CraftBases(String),
     /// Собрать вещь: слот, база и выбранные свойства.
@@ -64,6 +68,15 @@ pub enum Reply {
     Damage(Box<DamageBreakdown>),
     Compared(Box<Comparison>),
     Config(Box<ConfigOptions>),
+    /// `art_coming` говорит, что следом придёт новая картина класса.
+    Overview {
+        overview: Box<Overview>,
+        damage: Box<DamageBreakdown>,
+        slots: Vec<SlotInfo>,
+        art_coming: bool,
+    },
+    /// Картина класса: ширина, высота и точки RGBA. Приходит, когда класс сменился.
+    Art(u32, u32, Vec<u8>),
     CraftBases(String, Vec<CraftBase>),
     Crafted {
         slot: String,
@@ -125,6 +138,7 @@ impl Worker {
                     Ok((summary, state)) => Reply::Build { summary, state, demo },
                     Err(e) => fail(e),
                 };
+                let mut art_shown: Option<(String, u32)> = None;
                 let mut queue: Vec<Cmd> = Vec::new();
                 loop {
                     if queue.is_empty() {
@@ -189,6 +203,30 @@ impl Worker {
                         }
                         Cmd::CraftFill(slot, base) => send(match engine.craft_best(&slot, &base) {
                             Ok(picks) => Reply::CraftFilled(slot, picks),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::Overview => match engine.overview().and_then(|o| Ok((o, engine.damage()?, engine.slots()?))) {
+                            Ok((overview, damage, slots)) => {
+                                let art = overview.art_index.map(|i| (overview.tree_version.clone(), i));
+                                let loaded = match &art {
+                                    Some((version, index)) if art != art_shown => class_art(&root, version, *index).ok(),
+                                    _ => None,
+                                };
+                                send(Reply::Overview {
+                                    overview: Box::new(overview),
+                                    damage: Box::new(damage),
+                                    slots,
+                                    art_coming: loaded.is_some(),
+                                });
+                                if let Some((w, h, rgba)) = loaded {
+                                    send(Reply::Art(w, h, rgba));
+                                }
+                                art_shown = art;
+                            }
+                            Err(e) => send(fail(e)),
+                        },
+                        Cmd::MainSkill(index) => send(match engine.set_main_skill(index) {
+                            Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),
                         Cmd::Config => send(engine.config().map_or_else(&fail, |c| Reply::Config(Box::new(c)))),

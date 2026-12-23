@@ -16,6 +16,7 @@ mod gains;
 mod gamedata;
 mod i18n;
 mod items_view;
+mod overview_view;
 mod paths;
 mod tree_view;
 mod ui;

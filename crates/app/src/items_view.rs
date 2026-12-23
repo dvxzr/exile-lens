@@ -116,6 +116,18 @@ impl ItemsView {
         }
     }
 
+    /// Открывает слот: так на вещь переходят из обзора.
+    pub fn select(&mut self, slot: String) {
+        if slot != self.selected {
+            self.selected = slot;
+            self.detail = None;
+            self.detail_asked = false;
+            self.trial = None;
+            self.trial_asked = false;
+        }
+        self.craft_mode = false;
+    }
+
     /// Всё, что должно быть на экране, уже посчитано.
     pub fn settled(&self) -> bool {
         if self.craft_mode {

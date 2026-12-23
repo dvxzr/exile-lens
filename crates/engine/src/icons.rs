@@ -71,6 +71,8 @@ struct Dds {
     layers: u32,
     /// Сколько байт занимает одна картинка со всеми уменьшенными копиями.
     stride: usize,
+    /// Байт на блок 4×4: 8 у BC1, 16 у BC7.
+    block: usize,
 }
 
 const HEADER: usize = 148;
@@ -89,19 +91,36 @@ impl Dds {
         else {
             bail!("{} is too short", path.display());
         };
-        if &data[..4] != b"DDS " || !(70..=72).contains(&format) {
-            bail!("{} is not a set of BC1 images", path.display());
+        let block = match format {
+            70..=72 => 8,
+            97..=99 => 16,
+            _ => bail!("{} is not a set of BC1 or BC7 images", path.display()),
+        };
+        if &data[..4] != b"DDS " {
+            bail!("{} is not a DDS file", path.display());
         }
-        let stride = (0..mips.max(1)).map(|k| blocks(width >> k) * blocks(height >> k) * 8).sum();
-        Ok(Dds { data, width, height, layers, stride })
+        let stride = (0..mips.max(1)).map(|k| blocks(width >> k) * blocks(height >> k) * block).sum();
+        Ok(Dds { data, width, height, layers, stride, block })
     }
 
     /// Картинка с номером `index` (с единицы) в RGBA.
     fn layer(&self, index: u32) -> Result<Vec<u8>> {
         let (bw, bh) = (blocks(self.width), blocks(self.height));
         let start = HEADER + self.stride * (index as usize - 1);
-        let src = self.data.get(start..start + bw * bh * 8).ok_or_else(|| anyhow!("the file has no image number {index}"))?;
+        let src = self.data.get(start..start + bw * bh * self.block).ok_or_else(|| anyhow!("the file has no image number {index}"))?;
         let (w, h) = (self.width as usize, self.height as usize);
+        if self.block == 16 {
+            // BC7 разбирает готовая библиотека, она отдаёт точки как B, G, R, A.
+            let mut pixels = vec![0u32; w * h];
+            texture2ddecoder::decode_bc7(src, w, h, &mut pixels).map_err(|e| anyhow!("image {index} cannot be decoded: {e}"))?;
+            return Ok(pixels
+                .iter()
+                .flat_map(|p| {
+                    let [b, g, r, a] = p.to_le_bytes();
+                    [r, g, b, a]
+                })
+                .collect());
+        }
         let mut out = vec![0u8; w * h * 4];
         for (i, block) in src.as_chunks::<8>().0.iter().enumerate() {
             let colors = bc1_palette(u16::from_le_bytes([block[0], block[1]]), u16::from_le_bytes([block[2], block[3]]));
@@ -177,6 +196,27 @@ fn round(src: &[u8], cell: u32) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Картина класса или восхождения из данных дерева, уменьшенная вдвое. Возвращает ширину, высоту и точки RGBA.
+pub fn class_art(pob_root: &Path, tree_version: &str, index: u32) -> Result<(u32, u32, Vec<u8>)> {
+    let file = pob_root.join("src/TreeData").join(tree_version).join("ascendancy-background_1500_1500_BC7.dds.zst");
+    let dds = Dds::open(&file)?;
+    if index == 0 || index > dds.layers {
+        bail!("{} has no image number {index}", file.display());
+    }
+    let full = dds.layer(index)?;
+    let (w, h) = (dds.width / 2, dds.height / 2);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..4 {
+                let at = |dx: u32, dy: u32| full[(((y * 2 + dy) * dds.width + x * 2 + dx) * 4 + c) as usize] as u32;
+                out[((y * w + x) * 4 + c) as usize] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4) as u8;
+            }
+        }
+    }
+    Ok((w, h, out))
 }
 
 #[cfg(test)]

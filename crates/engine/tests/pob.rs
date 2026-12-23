@@ -41,6 +41,27 @@ fn spark_build_survives_export_and_import() {
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
     assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Обзор: дерево держит урон, пробные прибавки что-то дают, умений четыре, картина класса читается.
+    let ov = engine.overview().unwrap();
+    assert!(ov.tree_points > 20 && ov.tree.iter().any(|c| c.key == "CombinedDPS" && c.after > c.before));
+    assert!(ov.boosts.iter().any(|b| b.kind == "damage") && ov.boosts.iter().any(|b| b.kind == "life"));
+    assert_eq!(ov.skills.len(), 4);
+    assert!(ov.skills[0].main && ov.skills[0].name == "Spark" && ov.skills[0].supports.len() == 4);
+    assert!((ov.skills[0].dps - engine.summary().unwrap().stat("CombinedDPS")).abs() < 1e-6, "обзор не меняет основное умение");
+    assert_eq!(ov.max_hits.len(), 5);
+    let (w, h, rgba) = exile_lens_engine::class_art(
+        &root().join("vendor/PathOfBuilding-PoE2"),
+        &ov.tree_version,
+        ov.art_index.expect("у чародейки есть картина"),
+    )
+    .unwrap();
+    assert_eq!((w, h, rgba.len()), (750, 750, 750 * 750 * 4));
+    assert!(rgba.chunks(4).filter(|p| p[3] > 0 && (p[0] > 30 || p[1] > 30 || p[2] > 30)).count() > 50_000, "картина не пустая");
+    assert!(engine.set_main_skill(3).unwrap());
+    assert_eq!(engine.summary().unwrap().main_skill, "Arc");
+    assert!(!engine.set_main_skill(99).unwrap());
+    engine.load_demo().unwrap();
+
     // Сборка вещи: базы для слота, свойства с уровнями, обещанная прибавка сбывается.
     use exile_lens_engine::CraftPick;
     let bases = engine.craft_bases("Weapon 1").unwrap();

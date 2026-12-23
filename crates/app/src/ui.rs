@@ -13,6 +13,7 @@ use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
+use crate::overview_view::{element_color, element_key, Go, OverviewData, OverviewView};
 use crate::paths;
 use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Failure, Reply, Worker};
@@ -64,6 +65,7 @@ enum Tab {
     Damage,
     Compare,
     Conditions,
+    Numbers,
 }
 
 pub fn run(start: Start) -> Result<()> {
@@ -121,6 +123,7 @@ struct App {
     damage: DamageView,
     compare: CompareView,
     config: ConfigView,
+    overview: OverviewView,
     start_switch: Option<String>,
     tab: Tab,
     start_hover: Option<u32>,
@@ -173,6 +176,7 @@ impl App {
             damage: DamageView::default(),
             compare: CompareView::with_code(start.compare.clone()),
             config: ConfigView::default(),
+            overview: OverviewView::default(),
             start_switch: start.switch,
             tab: if start.tree {
                 Tab::Tree
@@ -214,6 +218,7 @@ impl App {
                             self.tree = None;
                             self.items.reset();
                             self.damage.reset();
+                            self.overview.reset();
                             self.config.reset();
                             self.compare.invalidate();
                             if !is_demo {
@@ -224,6 +229,7 @@ impl App {
                         None => {
                             self.items.invalidate();
                             self.damage.invalidate();
+                            self.overview.invalidate();
                             self.config.invalidate();
                             self.compare.invalidate();
                             if let Some(t) = &mut self.tree {
@@ -254,6 +260,10 @@ impl App {
                 Reply::Crafted { slot, crafted, trial } => self.items.craft.set_crafted(&slot, *crafted, *trial),
                 Reply::CraftFilled(slot, picks) => self.items.craft.set_picks(&slot, picks),
                 Reply::Damage(data) => self.damage.set(*data),
+                Reply::Overview { overview, damage, slots, art_coming } => {
+                    self.overview.set(OverviewData { overview: *overview, damage: *damage, slots }, art_coming)
+                }
+                Reply::Art(w, h, rgba) => self.overview.set_art(ctx, w, h, &rgba),
                 Reply::Config(data) => {
                     self.config.set(*data);
                     if let Some(var) = self.start_switch.take() {
@@ -293,7 +303,8 @@ impl App {
             Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
             Tab::Compare => !self.busy && self.start_take_part.is_none() && self.compare.settled(),
-            Tab::Overview => true,
+            Tab::Overview => !self.busy && self.overview.settled(),
+            Tab::Numbers => true,
         };
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
@@ -323,6 +334,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        if self.build.is_some() && !self.busy && self.overview.wants_load() {
+            self.worker.send(Cmd::Overview);
+        }
         self.screenshot(&ctx);
 
         egui::Panel::top("top")
@@ -379,11 +393,18 @@ impl App {
                 (Tab::Damage, "tab.damage"),
                 (Tab::Conditions, "tab.conditions"),
                 (Tab::Compare, "tab.compare"),
+                (Tab::Numbers, "tab.numbers"),
             ] {
                 let title = self.tr.t(key);
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
-                if ui.add(egui::Button::new(text).frame(false)).clicked() {
+                let button = ui.add(egui::Button::new(text).frame(false));
+                if button.clicked() {
                     self.tab = tab;
+                }
+                // Текущая вкладка подчёркнута по нижнему краю шапки.
+                if self.tab == tab {
+                    let y = ui.max_rect().bottom() - 1.0;
+                    ui.painter().hline(button.rect.x_range(), y, Stroke::new(1.5, INK));
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -426,8 +447,39 @@ impl App {
             self.tab = Tab::Damage;
         }
         ui.add_space(6.0);
+        let data = self.overview.data();
 
         egui::ScrollArea::vertical().show(ui, |ui| {
+            // Урон по видам: полоска долей и строка на каждый вид.
+            if let Some(d) = data.map(|d| &d.damage).filter(|d| !d.empty && d.hit > 0.0) {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 5.0), egui::Sense::hover());
+                let mut x = rect.left();
+                for t in &d.types {
+                    let w = rect.width() * (t.hit / d.hit) as f32;
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2((w - 2.0).max(1.0), 4.0)),
+                        2.0,
+                        element_color(&t.kind),
+                    );
+                    x += w;
+                }
+                ui.add_space(4.0);
+                for t in &d.types {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, element_color(&t.kind));
+                        ui.label(RichText::new(tr.t(element_key(&t.kind))).color(MID));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_sized(
+                                [40.0, 16.0],
+                                egui::Label::new(RichText::new(format!("{}%", tr.num(t.hit / d.hit * 100.0, 0))).color(DIM))
+                                    .halign(egui::Align::RIGHT),
+                            );
+                            ui.label(tr.num(t.hit / d.hit * dps, 0));
+                        });
+                    });
+                }
+            }
             let hit = [
                 ("stat.avg_hit", "AverageHit", 0, ""),
                 ("stat.rate", "Speed", 2, ""),
@@ -454,6 +506,24 @@ impl App {
             section(ui, tr, "side.pools", s, &pools);
             section(ui, tr, "side.res", s, &res);
             section(ui, tr, "side.attrs", s, &attrs);
+            // Какой удар выдержит персонаж по каждому виду урона.
+            if let Some(o) = data.map(|d| &d.overview).filter(|o| !o.max_hits.is_empty()) {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr.t("side.maxhit")).size(13.0).color(DIM));
+                for m in &o.max_hits {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, element_color(&m.kind));
+                        ui.label(RichText::new(tr.t(element_key(&m.kind))).color(MID));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_sized([64.0, 16.0], egui::Label::new(tr.num(m.hit, 0)).halign(egui::Align::RIGHT));
+                            ui.label(RichText::new(format!("{}%", tr.num(m.resist, 0))).color(DIM));
+                        });
+                    });
+                }
+            }
         });
     }
 
@@ -550,6 +620,35 @@ impl App {
             if let Some((slot, text)) = wish.equip {
                 self.busy = true;
                 self.worker.send(Cmd::Equip(slot, text));
+            }
+            return;
+        }
+        if self.tab == Tab::Overview {
+            let Some((s, demo)) = &self.build else { return };
+            let name = if *demo {
+                self.tr.t("app.example").to_owned()
+            } else if s.name.is_empty() {
+                self.tr.t("app.from_code").to_owned()
+            } else {
+                s.name.clone()
+            };
+            let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
+                self.tr.name(&s.class).to_owned()
+            } else {
+                format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
+            };
+            let class_line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
+            let wish = self.overview.ui(ui, &self.tr, &name, &class_line, self.busy);
+            match wish.go {
+                Some(Go::Slot(slot)) => {
+                    self.items.select(slot);
+                    self.tab = Tab::Items;
+                }
+                Some(Go::MainSkill(index)) => {
+                    self.busy = true;
+                    self.worker.send(Cmd::MainSkill(index));
+                }
+                None => {}
             }
             return;
         }
