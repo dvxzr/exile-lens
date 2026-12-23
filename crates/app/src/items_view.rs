@@ -5,7 +5,7 @@ use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
 
 use crate::art::{unique_name, Art};
 use crate::craft_view::{self, CraftPanel};
-use crate::gains::changes;
+use crate::gains::{changes, totals};
 use crate::i18n::Tr;
 use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
 
@@ -310,12 +310,18 @@ fn slot_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, s: &SlotInfo, selected: b
 }
 
 fn gains_block(ui: &mut egui::Ui, tr: &Tr, list: &[StatChange], nothing: &str) {
-    let gains = changes(list, tr);
+    let gains = totals(list, tr);
     if gains.is_empty() {
         ui.label(RichText::new(tr.t(nothing)).color(DIM));
     }
-    for (text, good) in gains {
-        ui.label(RichText::new(text).color(if good { UP } else { WARN }));
+    // Рядом с процентом стоят сами числа билда: было и стало.
+    for (text, good, span) in gains {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text).color(if good { UP } else { WARN }));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(span).color(MID));
+            });
+        });
     }
 }
 
@@ -380,7 +386,10 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
             ui.separator();
             last_group = &line.group;
         }
-        let gains = changes(&line.changes, tr);
+        let full = totals(&line.changes, tr);
+        // При наведении на вклад строки видны сами числа билда.
+        let detail = full.iter().map(|g| format!("{}: {}", g.0, g.2)).collect::<Vec<_>>().join("\n");
+        let gains: Vec<(String, bool)> = full.into_iter().map(|g| (g.0, g.1)).collect();
         let gain = if line.unsupported {
             Some((tr.t("items.unsupported").to_owned(), DIM))
         } else {
@@ -391,7 +400,10 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 if let Some((text, color)) = gain {
-                    ui.label(RichText::new(text).size(13.0).color(color));
+                    let shown = ui.label(RichText::new(text).size(13.0).color(color));
+                    if !detail.is_empty() {
+                        shown.on_hover_text(&detail);
+                    }
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
                     let color = if line.group == "explicit" { INK } else { MID };

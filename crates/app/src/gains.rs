@@ -26,6 +26,11 @@ const SHOWN: &[(&str, &str, bool, &str)] = &[
 
 /// Строки изменений в порядке важности. Второе значение говорит, к лучшему ли изменение.
 pub fn changes(list: &[StatChange], tr: &Tr) -> Vec<(String, bool)> {
+    totals(list, tr).into_iter().map(|(text, good, _)| (text, good)).collect()
+}
+
+/// То же, что [`changes`], и третьим значением сами числа: «1 735 → 4 143».
+pub fn totals(list: &[StatChange], tr: &Tr) -> Vec<(String, bool, String)> {
     let mut out = Vec::new();
     for (key, label, percent, unit) in SHOWN {
         let Some(c) = list.iter().find(|c| c.key == *key) else { continue };
@@ -37,7 +42,10 @@ pub fn changes(list: &[StatChange], tr: &Tr) -> Vec<(String, bool)> {
         } else {
             format!("{sign}{}{unit} {label}", tr.num(diff, if diff.fract().abs() < 1e-9 { 0 } else { 1 }))
         };
-        out.push((text, diff > 0.0));
+        // Мелкие величины вроде ударов в секунду показываются с дробью, крупные целыми.
+        let decimals = |v: f64| if v.abs() < 20.0 && v.fract().abs() > 1e-9 { 2 } else { 0 };
+        let span = format!("{}{unit} → {}{unit}", tr.num(c.before, decimals(c.before)), tr.num(c.after, decimals(c.after)));
+        out.push((text, diff > 0.0, span));
     }
     out
 }
@@ -56,6 +64,11 @@ mod tests {
         assert_eq!(ru[1], ("−15% к сопротивлению огню".to_string(), false));
         assert_eq!(ru[2], ("+10 интеллекта".to_string(), true));
         assert_eq!(ru.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
+        let full = totals(&[c("CombinedDPS", 1735.2, 4143.3), c("Speed", 1.94, 2.23), c("FireResist", 60.0, 75.0)], &Tr::new(Lang::Ru));
+        // Разряды разделены неразрывным пробелом.
+        assert_eq!(full[0].2, "1\u{a0}735 → 4\u{a0}143");
+        assert_eq!(full[1].2, "1,94 → 2,23");
+        assert_eq!(full[2].2, "60% → 75%");
         let en = changes(&list, &Tr::new(Lang::En));
         assert_eq!(en[0].0, "+37.9% damage per second");
         assert_eq!(en[2].0, "+10 Intelligence");
