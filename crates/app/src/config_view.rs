@@ -27,7 +27,7 @@ pub struct Wish {
     pub set: Option<(String, Value)>,
 }
 
-fn section_key(section: &str) -> Option<&'static str> {
+pub fn section_key(section: &str) -> Option<&'static str> {
     Some(match section {
         "General" => "cond.sec_general",
         "Skill Options" => "cond.sec_skill",
@@ -43,6 +43,22 @@ fn number(v: &Value) -> Option<String> {
 }
 
 impl ConfigView {
+    /// Настройки, относящиеся к билду. Пусто, пока они не прочитаны.
+    pub fn options(&self) -> &[ConfigOption] {
+        self.data.as_ref().map_or(&[], |d| d.options.as_slice())
+    }
+
+    /// Нужно ли прочитать настройки, хотя экран условий ещё не открывали. Спрашивает поиск.
+    pub fn wants_load(&mut self) -> bool {
+        let ask = !self.asked;
+        self.asked = true;
+        ask
+    }
+
+    pub fn set_search(&mut self, text: String) {
+        self.search = text;
+    }
+
     /// Билд изменился: настройки и их эффекты нужно прочитать заново.
     pub fn invalidate(&mut self) {
         self.asked = false;

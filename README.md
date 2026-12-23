@@ -1,115 +1,127 @@
 # Exile Lens
 
-Планировщик билдов для Path of Exile 2, который объясняет числа: почему урон именно такой,
-что даст конкретная вещь и чего не хватает до чужого билда. Открытая альтернатива
-Path of Building: быстрее и понятнее.
+English · [Русский](README.ru.md)
 
-## Что уже работает
+A build planner for Path of Exile 2 that explains the numbers: why your damage is what it is,
+what a given item would give you, and what you are missing compared to someone else's build.
+An open-source alternative to Path of Building: faster and easier to read.
 
-- Движок Path of Building 2 запускается внутри программы, поэтому числа совпадают с оригиналом.
-- Импорт и экспорт кодов билдов PoB2.
-- Обзор: картина класса, урон по видам, что держит урон и что его поднимет, сетка снаряжения
-  с вкладом каждой вещи и таблица умений. Нажатие на умение делает его основным.
-- «Что усилит умение»: программа примеряет на билд все уникальные вещи игры и ближайшие значимые
-  узлы дерева и показывает лучшие, с приростом урона и ценой замены. Кнопка сразу надевает вещь
-  или берёт узел с путём. Вещи считаются со средними значениями, требования к характеристикам
-  не проверяются.
-- Все числа расчёта с поиском на отдельной вкладке.
-- Дерево умений: движение и масштаб, поиск по узлам, взятие узла вместе с путём. Подсказка
-  показывает, что даст узел, ещё до клика: «+37,9% урона в секунду».
-- Вещи: список слотов, карточка вещи и вклад каждой её строки в билд. Вещь из текста можно
-  примерить и увидеть, что она даст и что отнимет, а потом надеть.
-- Разбор урона: цепочка от базы умения до урона в секунду, на каждом шаге видно множитель.
-  Ниже источники: какая вещь или узел дерева сколько процентов даёт.
-- Сравнение: свой билд слева, другой справа, показатели посередине. Ниже путь к другому билду:
-  шаги от самого выгодного по урону, каждый можно забрать себе. Свой билд при сравнении не меняется.
-  Нажатие на вещь открывает её карточку на своей стороне, дерево открывается окном, где видно,
-  какие узлы есть у обоих билдов, только у тебя и только у другого.
-- Просмотр чужого билда: код можно открыть, не заменяя свой билд. Все вкладки показывают чужой
-  билд, полоса под шапкой возвращает к своему или ставит оба билда в сравнение. Свой билд
-  возвращается таким, как был.
-- Отмена: стрелки в шапке и Ctrl+Z / Ctrl+Y отменяют и возвращают любое изменение билда: узел
-  дерева, надетую вещь, часть другого билда, основное умение, условие боя. Подсказка говорит,
-  что именно отменится. История помнит 100 шагов и начинается заново, когда открыт другой билд.
-- Условия боя: из 571 настройки PoB показаны только те, что относятся к билду. Рядом
-  с переключателем написано, что он изменит, самые сильные стоят сверху.
-- Сборка своей вещи: база, до трёх префиксов и трёх суффиксов, уровень каждого от T1 и положение
-  значения в диапазоне. У каждого свойства написано, что оно даст; кнопка заполняет вещь по урону.
- В дереве пока нет выбора характеристики у узлов силы, ловкости
-и интеллекта, самоцветов и русских названий.
+## What works today
 
-## Языки
+- The Path of Building 2 engine runs inside the app, so the numbers match the original.
+- Import and export of PoB2 build codes.
+- Overview: class art, damage by type, what holds your damage up and what would raise it,
+  a gear grid with the contribution of every item, and a skills table. Clicking a skill makes
+  it the main one.
+- "What would strengthen the skill": the app tries every unique item in the game and the nearest
+  notable tree nodes on your build and lists the best ones, with the damage gain and the cost of
+  the swap. One button equips the item or takes the node with its path. Items are counted with
+  average rolls; attribute requirements are not checked.
+- Every number of the calculation on its own tab, with a filter.
+- Passive tree: pan and zoom, node search, taking a node together with its path. The tooltip shows
+  what a node gives before you click: "+37.9% damage per second".
+- Items: the slot list, the item card and the contribution of each of its lines. An item pasted
+  as text can be tried on to see what it gives and what it takes away, and then equipped.
+- Damage breakdown: the chain from the skill's base damage to damage per second, with the
+  multiplier at every step. Below it, the sources: which item or tree node gives how many percent.
+- Comparison: your build on the left, the other one on the right, the stats in the middle. Below,
+  the path to the other build: steps ordered by damage gain, and each one can be taken over.
+  Comparing does not change your build. Clicking an item opens its card on its own side; the tree
+  opens in a window that shows which nodes both builds have, only you have, or only the other has.
+- Viewing someone else's build: a code can be opened without replacing your own build. Every tab
+  shows the other build; a bar under the header returns to yours or puts both into the comparison.
+  Your build comes back exactly as it was.
+- Undo: the arrows in the header and Ctrl+Z / Ctrl+Y undo and redo any change to the build: a tree
+  node, an equipped item, a part taken from another build, the main skill, a combat condition.
+  The tooltip names what will be undone. History keeps 100 steps and starts over when another
+  build is opened.
+- Search with Ctrl+K: one field finds a screen, an action, a skill, an item, a tree node, a combat
+  condition or a calculation number and takes you there. A tree node is brought into view and
+  circled. You can search in the chosen language and in English.
+- Combat conditions: out of PoB's 571 settings only those relevant to the build are shown. Each
+  switch says what it will change, and the strongest ones come first.
+- Crafting your own item: a base, up to three prefixes and three suffixes, the tier of each from
+  T1 and the position of the value within its range. Every property says what it will give; one
+  button fills the item for damage.
 
-Интерфейс по умолчанию английский. В шапке окна можно выбрать украинский, русский или любой
-язык самой игры: французский, немецкий, испанский, португальский, японский, корейский, тайский,
-китайский упрощённый и традиционный. Выбор запоминается.
+Not there yet: attribute choice on strength, dexterity and intelligence nodes, jewels, notes,
+a share card, and pictures of unique items.
 
-Тексты лежат в `crates/app/assets/lang/<код>.txt`. Они собираются из одной таблицы скриптом
-`tools/make_lang.py`: правь таблицу и запускай скрипт. Тест проверяет, что в каждом языке есть
-все тексты.
+## Languages
 
-Тексты из данных игры (свойства вещей и узлов, названия баз, камней, классов и узлов дерева)
-переводятся официальными формулировками игры. Словари лежат в `crates/app/assets/gamedata`
-и собираются скриптом `tools/fetch_gamedata.py` из [RePoE](https://repoe-fork.github.io/poe2).
-Они есть для девяти языков игры. Для украинского и упрощённого китайского открытых данных нет,
-там тексты игры остаются английскими. Названия настроек на экране условий и внутренние имена
-показателей расчёта тоже английские: это тексты Path of Building, а не игры.
+The interface is English by default. In the header you can pick Ukrainian, Russian or any language
+of the game itself: French, German, Spanish, Portuguese, Japanese, Korean, Thai, Simplified and
+Traditional Chinese. The choice is remembered.
 
-## Картинки вещей и камней
+The texts live in `crates/app/assets/lang/<code>.txt`. They are generated from one table by
+`tools/make_lang.py`: edit the table and run the script. A test checks that every language has
+every text.
 
-В данных Path of Building картинок вещей и камней нет. Приложение скачивает их с
-[poe2db.tw](https://poe2db.tw) по пути из данных игры и сохраняет в папку данных программы
-(`%APPDATA%\Exile Lens\art` в Windows), второй раз сеть не нужна. Наружу уходит только путь
-картинки. Переменная окружения `EXILE_LENS_NO_ART=1` выключает загрузку. У уникальных вещей
-пока показывается картинка их базы.
+Texts that come from game data (item and node properties, names of bases, gems, classes and tree
+nodes) use the game's official wording. The dictionaries are in `crates/app/assets/gamedata` and
+are built by `tools/fetch_gamedata.py` from [RePoE](https://repoe-fork.github.io/poe2). They exist
+for nine game languages. There is no open data for Ukrainian and Simplified Chinese, so game texts
+stay English there. Setting names on the conditions screen and the internal names of calculation
+numbers are English too: those are Path of Building texts, not game texts.
 
-## Сборка
+## Item and gem pictures
 
-Нужны Rust, компилятор C и программа `make`: она собирает LuaJIT.
+Path of Building's data has no pictures of items and gems. The app downloads them from
+[poe2db.tw](https://poe2db.tw) by the path from the game data and stores them in the app's data
+folder (`%APPDATA%\Exile Lens\art` on Windows), so the network is needed only once. Only the
+picture path is sent out. The environment variable `EXILE_LENS_NO_ART=1` turns downloading off.
+Unique items currently show the picture of their base.
+
+## Building
+
+You need Rust, a C compiler and the `make` program: it builds LuaJIT.
 
 ```
-git clone --recurse-submodules <адрес репозитория>
+git clone --recurse-submodules https://github.com/dvxzr/exile-lens
 cargo run -p exile-lens
 ```
 
-Если папка `vendor/PathOfBuilding-PoE2` пустая, скачай её: `git submodule update --init --depth 1`.
+If the folder `vendor/PathOfBuilding-PoE2` is empty, fetch it: `git submodule update --init --depth 1`.
 
-На Windows с набором `x86_64-pc-windows-gnu` программа `make` обычно называется `mingw32-make.exe`.
-Положи её копию с именем `make.exe` в любую папку из `PATH`. Она нужна только при первой сборке
-и после `cargo clean`.
+On Windows with the `x86_64-pc-windows-gnu` toolchain, `make` is usually called `mingw32-make.exe`.
+Put a copy of it named `make.exe` into any folder on `PATH`. It is needed only for the first build
+and after `cargo clean`.
 
-## Запуск
+## Running
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `exile-lens` | окно с билдом-примером |
-| `exile-lens <код или файл>` | окно сразу с этим билдом |
-| `exile-lens stats <код или файл>` | печатает итоги расчёта без окна |
-| `exile-lens --screenshot <файл.png>` | сохраняет снимок окна и выходит |
-| `--lang <код>` | язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw |
-| `--tree`, `--hover <узел>`, `--take <узел>` | для снимка: открыть дерево, показать подсказку узла, взять узел |
-| `--damage` | для снимка: открыть разбор урона |
-| `--view <код или файл>`, `--view-back` | для снимка: открыть чужой билд для просмотра, сразу вернуться к своему |
-| `--undo` | для снимка: отменить первое изменение билда, например после `--take` |
-| `--height <пиксели>` | для снимка: высота окна, чтобы длинный экран поместился целиком |
-| `--conditions`, `--switch <настройка>` | для снимка: открыть условия боя, включить переключатель |
-| `--compare <код или файл>`, `--take-part <часть>` | для снимка: открыть сравнение, забрать часть другого билда |
-| `--compare-slot <слот>`, `--compare-tree` | для снимка сравнения: открыть вещи слота, открыть дерево окном |
-| `--craft <база>`, `--craft-fill` | для снимка: открыть сборку вещи на этой базе, заполнить по урону |
-| `--items`, `--slot <слот>`, `--try <текст или файл>` | для снимка: открыть вещи, выбрать слот, примерить вещь |
+| `exile-lens` | a window with the example build |
+| `exile-lens <code or file>` | a window with that build |
+| `exile-lens stats <code or file>` | prints the calculation results without a window |
+| `exile-lens --screenshot <file.png>` | saves a picture of the window and exits |
+| `--lang <code>` | language for this run: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw |
+| `--tree`, `--hover <node>`, `--take <node>` | for a screenshot: open the tree, show a node's tooltip, take a node |
+| `--damage` | for a screenshot: open the damage breakdown |
+| `--view <code or file>`, `--view-back` | for a screenshot: open someone else's build for viewing, return to your own right away |
+| `--undo` | for a screenshot: undo the first change to the build, for example after `--take` |
+| `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
+| `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |
+| `--conditions`, `--switch <setting>` | for a screenshot: open combat conditions, turn a switch on |
+| `--compare <code or file>`, `--take-part <part>` | for a screenshot: open the comparison, take a part of the other build |
+| `--compare-slot <slot>`, `--compare-tree` | for a comparison screenshot: open the items of a slot, open the tree window |
+| `--craft <base>`, `--craft-fill` | for a screenshot: open item crafting on this base, fill it for damage |
+| `--items`, `--slot <slot>`, `--try <text or file>` | for a screenshot: open items, pick a slot, try an item on |
 
-Проверка: `cargo test --workspace`. Тест движка загружает настоящий Path of Building 2 из `vendor/`.
+Checks: `cargo test --workspace`. The engine test loads the real Path of Building 2 from `vendor/`.
 
-## Устройство
+## How it is built
 
-- `crates/engine`: мост к Path of Building. Его код на Lua работает в LuaJIT (`mlua`), Rust отвечает
-  за запуск, коды билдов и выдачу результата. Медленные места будем переносить на Rust по одному
-  и сверять с оригиналом.
-- `crates/app`: окно на `egui` и `wgpu`. Движок работает в отдельном потоке, чтобы окно не замирало.
+- `crates/engine`: the bridge to Path of Building. Its Lua code runs in LuaJIT (`mlua`); Rust
+  handles startup, build codes and returning results. Slow parts will move to Rust one at a time,
+  each checked against the original.
+- `crates/app`: the window, on `egui` and `wgpu`. The engine runs in its own thread so the window
+  never freezes.
 
-## Лицензии
+## Licenses
 
-- Код Exile Lens: MIT, файл `LICENSE`.
-- Path of Building 2 подключён как подмодуль git, лицензия MIT, авторы: Path of Building Community.
-- Шрифты Golos Text и Geologica: SIL Open Font License, тексты лежат в `crates/app/assets/fonts`.
-- Данные и изображения игры принадлежат Grinding Gear Games. Проект не связан с Grinding Gear Games.
+- Exile Lens code: MIT, see `LICENSE`.
+- Path of Building 2 is included as a git submodule, MIT license, by the Path of Building Community.
+- Fonts Golos Text and Geologica: SIL Open Font License, texts are in `crates/app/assets/fonts`.
+- Game data and images belong to Grinding Gear Games. This project is not affiliated with
+  Grinding Gear Games.

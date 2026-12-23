@@ -19,6 +19,7 @@ mod i18n;
 mod items_view;
 mod overview_view;
 mod paths;
+mod search_view;
 mod tree_view;
 mod ui;
 mod worker;
@@ -76,6 +77,11 @@ fn main() -> Result<()> {
             }
             "--view-back" => start.view_back = true,
             "--undo" => start.undo = true,
+            "--search" => {
+                let Some(query) = it.next() else { bail!("--search needs a query, for example \"storm\"") };
+                start.search = Some(query.clone());
+            }
+            "--search-go" => start.search_go = true,
             "--compare" => {
                 let Some(source) = it.next() else { bail!("--compare needs a build code or a file with one") };
                 start.compare = Some(read_code(source)?);

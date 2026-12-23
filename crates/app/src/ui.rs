@@ -16,6 +16,7 @@ use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
 use crate::overview_view::{element_color, element_key, Go, OverviewData, OverviewView};
 use crate::paths;
+use crate::search_view::{Hit, SearchView, Sources};
 use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Failure, Reply, Worker};
 
@@ -53,6 +54,9 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Открыть поиск с этим запросом, а с `search_go` сразу перейти по первой находке.
+    pub search: Option<String>,
+    pub search_go: bool,
     /// Открыть сравнение с билдом из этого кода.
     pub compare: Option<String>,
     /// После сравнения забрать эту часть, тем же путём, что и кнопка.
@@ -68,8 +72,8 @@ pub struct Start {
     pub craft_fill: bool,
 }
 
-#[derive(PartialEq, Clone, Copy)]
-enum Tab {
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum Tab {
     Overview,
     Tree,
     Items,
@@ -146,6 +150,8 @@ struct App {
     start_view: Option<String>,
     start_view_back: bool,
     start_undo: bool,
+    start_search: Option<(String, bool)>,
+    search: SearchView,
     /// Виды изменений, которые сейчас можно отменить и вернуть.
     undo: Option<&'static str>,
     redo: Option<&'static str>,
@@ -230,6 +236,8 @@ impl App {
             start_view: start.view,
             start_view_back: start.view_back,
             start_undo: start.undo,
+            start_search: start.search.map(|query| (query, start.search_go)),
+            search: SearchView::default(),
             undo: None,
             redo: None,
             viewing: None,
@@ -288,6 +296,10 @@ impl App {
                     }
                     if let Some(code) = self.start_view.take() {
                         self.view(code);
+                    }
+                    if let Some((query, go)) = self.start_search.take() {
+                        self.search.show(&query);
+                        self.search.go_now = go;
                     }
                 }
                 Reply::History(undo, redo) => {
@@ -379,7 +391,7 @@ impl App {
             Tab::Numbers => true,
         };
         // Картинки ещё скачиваются: для снимка ждём и их.
-        let tree_ready = tree_ready && !self.art.busy();
+        let tree_ready = tree_ready && !self.art.busy() && self.start_search.is_none() && self.search.settled(self.config.settled());
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -437,6 +449,7 @@ impl eframe::App for App {
             .show(ui, |ui| self.side(ui));
         egui::CentralPanel::default().frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22))).show(ui, |ui| self.center(ui));
         self.tree_window(&ctx);
+        self.search_window(&ctx);
     }
 }
 
@@ -486,6 +499,15 @@ impl App {
 
     /// Ctrl+Z отменяет изменение, Ctrl+Shift+Z и Ctrl+Y возвращают. В поле ввода клавиши остаются полю.
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Поиск открывается отовсюду, даже из поля ввода.
+        let search = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::K);
+        if self.build.is_some() && ctx.input_mut(|i| i.consume_shortcut(&search)) {
+            if self.search.open {
+                self.search.open = false;
+            } else {
+                self.search.show("");
+            }
+        }
         if self.busy || ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -500,6 +522,61 @@ impl App {
         if redo && self.redo.is_some() {
             self.busy = true;
             self.worker.send(Cmd::Redo);
+        }
+    }
+
+    /// Окно общего поиска и переход по выбранной находке.
+    fn search_window(&mut self, ctx: &egui::Context) {
+        if !self.search.open {
+            return;
+        }
+        // Условия боя обычно читаются при открытии своего экрана. Поиску они нужны сразу.
+        if self.build.is_some() && !self.busy && self.config.wants_load() {
+            self.worker.send(Cmd::Config);
+        }
+        if let Some(tree) = &mut self.tree {
+            tree.index_text(&self.tr);
+        }
+        let sources = Sources {
+            tr: &self.tr,
+            tree: self.tree.as_ref(),
+            overview: self.overview.data(),
+            conditions: self.config.options(),
+            summary: self.build.as_ref().map(|b| &b.0),
+            undo: self.undo.is_some() && !self.busy,
+            redo: self.redo.is_some() && !self.busy,
+        };
+        let Some(hit) = self.search.ui(ctx, &sources) else { return };
+        match hit {
+            Hit::Tab(tab) => self.tab = tab,
+            Hit::OpenCode => self.import_open = true,
+            Hit::Undo | Hit::Redo => {
+                self.busy = true;
+                self.worker.send(if hit == Hit::Undo { Cmd::Undo } else { Cmd::Redo });
+            }
+            Hit::Slot(slot) => {
+                self.items.select(slot);
+                self.tab = Tab::Items;
+            }
+            Hit::Skill(index) => {
+                self.busy = true;
+                self.tab = Tab::Overview;
+                self.worker.send(Cmd::MainSkill(index));
+            }
+            Hit::Node(id) => {
+                self.tab = Tab::Tree;
+                if let Some(tree) = &mut self.tree {
+                    tree.focus(id);
+                }
+            }
+            Hit::Condition(label) => {
+                self.config.set_search(label);
+                self.tab = Tab::Conditions;
+            }
+            Hit::Number(name) => {
+                self.filter = name;
+                self.tab = Tab::Numbers;
+            }
         }
     }
 
@@ -627,6 +704,9 @@ impl App {
                     if arrow_button(ui, self.undo.is_some() && !self.busy, false, &hint) {
                         self.busy = true;
                         self.worker.send(Cmd::Undo);
+                    }
+                    if search_button(ui, &format!("{} (Ctrl+K)", self.tr.t("search.open"))) {
+                        self.search.show("");
                     }
                     ui.spacing_mut().item_spacing.x = 10.0;
                 }
@@ -944,6 +1024,22 @@ impl App {
             });
         });
     }
+}
+
+/// Кнопка с лупой: открывает общий поиск. Возвращает, нажата ли она.
+fn search_button(ui: &mut egui::Ui, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
+    }
+    let stroke = Stroke::new(1.6, if response.hovered() { INK } else { MID });
+    let center = rect.center() - egui::vec2(1.5, 1.5);
+    painter.circle_stroke(center, 5.2, stroke);
+    painter.line_segment([center + egui::vec2(3.9, 3.9), center + egui::vec2(8.0, 8.0)], stroke);
+    response.clicked()
 }
 
 /// Кнопка со стрелкой по дуге: назад или, зеркально, вперёд. Возвращает, нажата ли она.

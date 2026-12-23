@@ -46,6 +46,15 @@ pub struct Wish {
     pub preview: Option<u32>,
 }
 
+/// Узел, найденный общим поиском.
+pub struct Found<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub stats: &'a [String],
+    pub kind: NodeKind,
+    pub taken: bool,
+}
+
 pub struct TreeView {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
@@ -64,6 +73,8 @@ pub struct TreeView {
     asked: Option<u32>,
     preview: Option<(u32, NodePreview)>,
     pub search: String,
+    /// Узел, к которому привёл общий поиск: он обведён, пока по дереву не щёлкнут.
+    focus: Option<u32>,
     /// Для какого языка собран текст поиска.
     text_lang: Option<crate::i18n::Lang>,
     /// Узлы другого билда: с ними дерево показывает, что есть у обоих, только у меня и только у него.
@@ -135,6 +146,7 @@ impl TreeView {
             asked: None,
             preview: None,
             search: String::new(),
+            focus: None,
             text_lang: None,
             overlay: None,
         };
@@ -160,6 +172,28 @@ impl TreeView {
     /// Дерево дорисовано: переход закончен и прибавка для узла под мышью посчитана.
     pub fn settled(&self) -> bool {
         self.fitted && self.target.is_none() && self.hover.is_none_or(|id| self.preview.as_ref().is_some_and(|p| p.0 == id))
+    }
+
+    /// Узлы, в названии или свойствах которых есть все слова запроса. Слова строчными буквами.
+    pub fn matches<'a>(&'a self, words: &'a [String]) -> impl Iterator<Item = Found<'a>> + 'a {
+        self.nodes
+            .iter()
+            .filter(move |n| {
+                self.visible(n)
+                    && !n.name.is_empty()
+                    && !matches!(n.kind, NodeKind::ClassStart | NodeKind::AscendClassStart)
+                    && words.iter().all(|w| n.text.contains(w.as_str()))
+            })
+            .map(|n| Found { id: n.id, name: &n.name, stats: &n.stats, kind: n.kind, taken: self.taken.contains(&n.id) })
+    }
+
+    /// Плавно подводит вид к узлу и обводит его.
+    pub fn focus(&mut self, id: u32) {
+        if let Some(n) = self.index.get(&id).map(|i| &self.nodes[*i]) {
+            self.target = Some((n.pos, self.zoom.max(0.16)));
+            self.fitted = true;
+            self.focus = Some(id);
+        }
     }
 
     fn visible(&self, n: &Node) -> bool {
@@ -215,8 +249,8 @@ impl TreeView {
         ((min + max) / 2.0, zoom)
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
-        // Искать можно и английскими словами, и словами выбранного языка.
+    /// Готовит текст узлов для поиска. Искать можно и английскими словами, и словами выбранного языка.
+    pub fn index_text(&mut self, tr: &Tr) {
         if self.text_lang != Some(tr.lang) {
             self.text_lang = Some(tr.lang);
             for n in &mut self.nodes {
@@ -224,6 +258,10 @@ impl TreeView {
                 n.text = format!("{} {} {} {}", n.name, n.stats.join(" "), tr.node(n.id, &n.name), local.join(" ")).to_lowercase();
             }
         }
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
+        self.index_text(tr);
         let mut wish = Wish::default();
         let mut fit_to: Option<bool> = None;
         let mut zoom_by = 1.0;
@@ -283,6 +321,9 @@ impl TreeView {
                 self.target = None;
             }
             ui.ctx().request_repaint();
+        }
+        if response.clicked() {
+            self.focus = None;
         }
         if response.dragged() {
             self.target = None;
@@ -391,6 +432,9 @@ impl TreeView {
             let lift = if taken || on_path || found { 1.5 } else { 1.0 };
             let r = (n.radius * zoom).max(min_px * lift) * if hovered { 1.12 } else { 1.0 };
             let p = to_screen(n.pos);
+            if self.focus == Some(n.id) {
+                painter.circle_stroke(p, r + 9.0, Stroke::new(2.0, WARN));
+            }
             if n.kind == NodeKind::ClassStart {
                 painter.circle_stroke(p, r, Stroke::new((r * 0.12).max(1.0), mark.unwrap_or(NODE_RING)));
                 continue;
