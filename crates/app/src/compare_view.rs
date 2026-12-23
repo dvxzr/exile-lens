@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{BuildSide, Comparison, ItemDetail, PathStep, SideItem};
 
-use crate::art::Art;
+use crate::art::{unique_name, Art};
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{card, rarity, slot_key};
@@ -419,7 +419,8 @@ fn icons(
                     Stroke::NONE
                 };
                 let inner = Frame::new().fill(FIELD).stroke(stroke).corner_radius(8).inner_margin(Margin::same(5)).show(ui, |ui| {
-                    art.item(ui, item.map_or("", |i| i.base.as_str()), Vec2::new(cell - 10.0, 52.0));
+                    let (unique, base) = item.map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
+                    art.item(ui, unique, base, Vec2::new(cell - 10.0, 52.0));
                 });
                 let name = item.map_or_else(|| tr.t("items.empty").to_owned(), |i| tr.name(&i.name).to_owned());
                 let response = inner.response.interact(egui::Sense::click()).on_hover_text(format!("{}: {name}", tr.t(slot_key(slot))));
@@ -604,7 +605,8 @@ fn item_card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &str, item: Option
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            art.item(ui, item.map_or("", |i| i.base.as_str()), Vec2::new(46.0, 62.0));
+            let (unique, base) = item.map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
+            art.item(ui, unique, base, Vec2::new(46.0, 62.0));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new(tr.t(slot_key(slot))).size(13.0).color(DIM));

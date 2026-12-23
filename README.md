@@ -50,8 +50,7 @@ An open-source alternative to Path of Building: faster and easier to read.
   T1 and the position of the value within its range. Every property says what it will give; one
   button fills the item for damage.
 
-Not there yet: the radius of a jewel drawn on the tree, notes, a share card, and pictures of
-unique items.
+Not there yet: the radius of a jewel drawn on the tree, notes and a share card.
 
 ## Languages
 
@@ -76,7 +75,7 @@ Path of Building's data has no pictures of items and gems. The app downloads the
 [poe2db.tw](https://poe2db.tw) by the path from the game data and stores them in the app's data
 folder (`%APPDATA%\Exile Lens\art` on Windows), so the network is needed only once. Only the
 picture path is sent out. The environment variable `EXILE_LENS_NO_ART=1` turns downloading off.
-Unique items currently show the picture of their base.
+Unique items show their own picture; the few that have none in the data show their base.
 
 ## Building
 

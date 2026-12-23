@@ -19,6 +19,9 @@ const HOST: &str = "https://cdn.poe2db.tw/image/";
 struct Paths {
     items: HashMap<String, String>,
     gems: HashMap<String, String>,
+    /// Уникальные вещи по английскому названию: у них своя картинка.
+    #[serde(default)]
+    uniques: HashMap<String, String>,
 }
 
 enum Slot {
@@ -105,9 +108,12 @@ impl Art {
         }
     }
 
-    /// Рисует картинку вещи по английскому названию базы, вписывая её в прямоугольник. Место занимается всегда.
-    pub fn item(&mut self, ui: &mut egui::Ui, base: &str, size: Vec2) {
-        let path = self.paths.items.get(base).cloned();
+    /// Рисует картинку вещи, вписывая её в прямоугольник. Место занимается всегда.
+    /// `unique` это английское название уникальной вещи или пустая строка, `base` название базы.
+    /// Если своей картинки у уникальной вещи нет или она не скачалась, рисуется картинка базы.
+    pub fn item(&mut self, ui: &mut egui::Ui, unique: &str, base: &str, size: Vec2) {
+        let own = self.paths.uniques.get(unique).filter(|path| !matches!(self.slots.get(*path), Some(Slot::Missing)));
+        let path = own.or_else(|| self.paths.items.get(base)).cloned();
         self.paint(ui, path, size, 0);
     }
 
@@ -123,6 +129,15 @@ impl Art {
         let full = texture.resolution_vec2();
         let scale = (size.x / full.x).min(size.y / full.y);
         egui::Image::new(texture).corner_radius(radius).paint_at(ui, Rect::from_center_size(rect.center(), full * scale));
+    }
+}
+
+/// Название для поиска своей картинки: оно есть только у уникальных вещей.
+pub fn unique_name<'a>(rarity: &str, name: &'a str) -> &'a str {
+    if matches!(rarity, "UNIQUE" | "RELIC") {
+        name
+    } else {
+        ""
     }
 }
 

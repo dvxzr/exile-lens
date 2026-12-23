@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
 
-use crate::art::Art;
+use crate::art::{unique_name, Art};
 use crate::craft_view::{self, CraftPanel};
 use crate::gains::changes;
 use crate::i18n::Tr;
@@ -280,7 +280,8 @@ fn slot_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, s: &SlotInfo, selected: b
     let inner = Frame::new().fill(fill).stroke(stroke).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            art.item(ui, s.item.as_ref().map_or("", |i| i.base.as_str()), egui::vec2(38.0, 50.0));
+            let (unique, base) = s.item.as_ref().map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
+            art.item(ui, unique, base, egui::vec2(38.0, 50.0));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
@@ -323,7 +324,7 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &s
     let (rarity_key, color) = rarity(&d.rarity);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
-        art.item(ui, &d.base, egui::vec2(64.0, 88.0));
+        art.item(ui, unique_name(&d.rarity, &d.name), &d.base, egui::vec2(64.0, 88.0));
         ui.vertical(|ui| {
             ui.add_space(10.0);
             ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));

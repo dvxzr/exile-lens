@@ -174,7 +174,13 @@ def art_paths():
         if name and path:
             path = path.replace("/4k/", "/")
             gems.setdefault(name, path[:-4] if path.endswith(".dds") else path)
-    return {"items": items, "gems": gems}
+    # У уникальных вещей своя картинка, отличная от картинки базы.
+    uniques = {}
+    for unique in load(None, "uniques").values():
+        path = (unique.get("visual_identity") or {}).get("dds_file")
+        if path and unique.get("name") and not unique.get("is_alternate_art"):
+            uniques.setdefault(unique["name"], path[:-4] if path.endswith(".dds") else path)
+    return {"items": items, "gems": gems, "uniques": uniques}
 
 
 def main():

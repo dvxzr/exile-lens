@@ -217,7 +217,7 @@ impl CraftPanel {
             let inner = Frame::new().fill(FIELD).corner_radius(8).inner_margin(Margin::symmetric(12, 7)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    art.item(ui, &b.name, egui::vec2(30.0, 40.0));
+                    art.item(ui, "", &b.name, egui::vec2(30.0, 40.0));
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(RichText::new(tr.name(&b.name)).color(INK));

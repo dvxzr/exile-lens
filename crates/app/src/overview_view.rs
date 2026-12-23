@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{DamageBreakdown, Overview, SlotInfo, StatChange, Suggestions};
 
-use crate::art::Art;
+use crate::art::{unique_name, Art};
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
@@ -269,7 +269,8 @@ fn gear_tile(col: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, wish: 
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            art.item(ui, slot.item.as_ref().map_or("", |i| i.base.as_str()), Vec2::new(ui.available_width(), 52.0));
+            let (unique, base) = slot.item.as_ref().map_or(("", ""), |i| (unique_name(&i.rarity, &i.name), i.base.as_str()));
+            art.item(ui, unique, base, Vec2::new(ui.available_width(), 52.0));
             ui.add_space(3.0);
             match &slot.item {
                 Some(item) => {
@@ -356,7 +357,7 @@ fn suggest_row(
     ui: &mut egui::Ui,
     tr: &Tr,
     art: &mut Art,
-    base: Option<&str>,
+    base: Option<(&str, &str)>,
     title: RichText,
     sub: &str,
     list: &[StatChange],
@@ -367,7 +368,7 @@ fn suggest_row(
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         match base {
-            Some(base) => art.item(ui, base, Vec2::new(36.0, 44.0)),
+            Some((unique, base)) => art.item(ui, unique, base, Vec2::new(36.0, 44.0)),
             None => {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(36.0, 44.0), egui::Sense::hover());
                 ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.5, MID));
@@ -426,7 +427,17 @@ fn suggest(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, found: Option<&Suggestions
                 Some(name) => format!("{slot}, {}", tr.f("ov.instead", &[("name", tr.name(name))])),
                 None => slot.to_owned(),
             };
-            if suggest_row(ui, tr, art, Some(&item.base), title, &sub, &item.changes, tr.t("items.equip"), busy) {
+            if suggest_row(
+                ui,
+                tr,
+                art,
+                Some((unique_name(&item.rarity, &item.name), &item.base)),
+                title,
+                &sub,
+                &item.changes,
+                tr.t("items.equip"),
+                busy,
+            ) {
                 wish.go = Some(Go::Equip(item.slot.clone(), item.raw.clone()));
             }
         }
