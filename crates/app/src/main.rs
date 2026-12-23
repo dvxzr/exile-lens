@@ -8,6 +8,7 @@
 //!   и `--take <номер узла>` (взять узел, как по клику);
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+mod compare_view;
 mod damage_view;
 mod gains;
 mod i18n;
@@ -39,6 +40,14 @@ fn main() -> Result<()> {
             "--tree" => start.tree = true,
             "--items" => start.items = true,
             "--damage" => start.damage = true,
+            "--take-part" => {
+                let Some(part) = it.next() else { bail!("--take-part needs a part: a slot name, tree, skills, config or all") };
+                start.take_part = Some(part.clone());
+            }
+            "--compare" => {
+                let Some(source) = it.next() else { bail!("--compare needs a build code or a file with one") };
+                start.compare = Some(read_code(source)?);
+            }
             "--slot" => {
                 let Some(slot) = it.next() else { bail!("--slot needs a slot name, for example \"Ring 1\"") };
                 start.slot = Some(slot.clone());
@@ -63,7 +72,7 @@ fn main() -> Result<()> {
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --items, --slot <name>, --try <item text or file>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --compare <code or file>, --take-part <part>, --items, --slot <name>, --try <item text or file>")
             }
             source => start.code = Some(read_code(source)?),
         }

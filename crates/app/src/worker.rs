@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, CodeError, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
+    build_icon_sheets, CodeError, Comparison, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview, SlotInfo, Summary,
+    Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -26,6 +27,10 @@ pub enum Cmd {
     Equip(String, String),
     /// Разбор урона основного умения.
     Damage,
+    /// Сравнить с билдом из кода.
+    Compare(String),
+    /// Забрать часть сравнённого билда: слот вещи, `tree`, `skills`, `config` или `all`.
+    Take(String),
 }
 
 /// Дерево вместе с картинками узлов. Приходит после загрузки билда.
@@ -47,6 +52,9 @@ pub enum Reply {
     Item(ItemDetail),
     Trial(ItemDetail),
     Damage(Box<DamageBreakdown>),
+    Compared(Box<Comparison>),
+    /// Сравнить не удалось.
+    CompareFailed(Failure),
     Preview {
         id: u32,
         preview: NodePreview,
@@ -139,6 +147,14 @@ impl Worker {
                             }
                         }
                         Cmd::Toggle(id) => send(match engine.toggle_node(id) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::Compare(code) => send(match engine.compare(&code) {
+                            Ok(c) => Reply::Compared(Box::new(c)),
+                            Err(e) => Reply::CompareFailed(failure(e)),
+                        }),
+                        Cmd::Take(part) => send(match engine.take_part(&part) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),

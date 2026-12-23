@@ -15,11 +15,13 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use mlua::{Lua, Table};
 
+mod compare;
 mod damage;
 mod icons;
 mod items;
 mod tree;
 
+pub use compare::{BuildSide, Comparison, PathStep, SideGem, SideGroup, SideItem};
 pub use damage::{DamageBreakdown, DamageSource, DamageSources, DamageType, Step, StepKind};
 pub use icons::{build_icon_sheets, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
@@ -49,6 +51,7 @@ const BOOT: &str = include_str!("boot.lua");
 const TREE: &str = include_str!("tree.lua");
 const ITEMS: &str = include_str!("items.lua");
 const DAMAGE: &str = include_str!("damage.lua");
+const COMPARE: &str = include_str!("compare.lua");
 const DEMO_ITEMS: &str = include_str!("demo_items.txt");
 
 /// Короткая сводка по загруженному билду.
@@ -111,6 +114,7 @@ impl Engine {
         lx(lua.globals().set("__lensTree", lens))?;
         lx(lua.load(ITEMS).set_name("=exile-lens/items.lua").exec())?;
         lx(lua.load(DAMAGE).set_name("=exile-lens/damage.lua").exec())?;
+        lx(lua.load(COMPARE).set_name("=exile-lens/compare.lua").exec())?;
         Ok(Engine { lua })
     }
 

@@ -41,6 +41,42 @@ fn spark_build_survives_export_and_import() {
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
     assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Сравнение: другой билд это пример с другим кольцом и восемью узлами дерева.
+    let mine_before = engine.summary().unwrap();
+    let better_ring = "Rarity: RARE\nTest Band\nSapphire Ring\nImplicits: 1\n+25% to Cold Resistance\n60% increased Lightning Damage\n+150 to maximum Life";
+    assert!(engine.equip_item("Ring 1", better_ring).unwrap());
+    assert!(engine.toggle_node(64046).unwrap());
+    let other_code = engine.export_code().unwrap();
+    let other_dps = engine.summary().unwrap().stat("CombinedDPS");
+    std::fs::write(root().join("target/other-code.txt"), &other_code).unwrap();
+    engine.load_demo().unwrap();
+    let t = std::time::Instant::now();
+    let cmp = engine.compare(&other_code).unwrap();
+    println!(
+        "сравнение заняло {:?}, шаги: {:?}",
+        t.elapsed(),
+        cmp.steps.iter().map(|s| format!("{} -> {:.0}", s.part, s.dps)).collect::<Vec<_>>()
+    );
+    assert_eq!(engine.summary().unwrap(), mine_before, "сравнение не меняет свой билд");
+    assert!((cmp.mine.dps() - mine_before.stat("CombinedDPS")).abs() < 1e-6 && (cmp.other.dps() - other_dps).abs() < 1e-6);
+    let parts: Vec<&str> = cmp.steps.iter().map(|s| s.part.as_str()).collect();
+    assert!(parts.contains(&"Ring 1") && parts.contains(&"tree") && parts.len() == 2, "{parts:?}");
+    assert!((cmp.steps.last().unwrap().dps / other_dps - 1.0).abs() < 1e-6, "путь приводит к урону другого билда");
+    assert!(cmp.residual.is_empty(), "{:?}", cmp.residual);
+    assert!(cmp.only_other.iter().any(|n| n == "Principal Infusion") && cmp.only_mine.is_empty());
+    assert_eq!(cmp.other.item("Ring 1").unwrap().name, "Test Band");
+    assert!(cmp.mine.groups.iter().any(|g| g.main && g.gems.iter().any(|x| x.name == "Spark")));
+    // Забираем первый шаг: урон становится таким, как обещал путь, и шагов остаётся меньше.
+    let first = cmp.steps[0].clone();
+    assert!(engine.take_part(&first.part).unwrap());
+    assert!((engine.summary().unwrap().stat("CombinedDPS") / first.dps - 1.0).abs() < 1e-6);
+    assert_eq!(engine.compare(&other_code).unwrap().steps.len(), 1);
+    assert!(engine.take_part("all").unwrap());
+    assert!((engine.summary().unwrap().stat("CombinedDPS") / other_dps - 1.0).abs() < 1e-6);
+    assert!(engine.compare(&other_code).unwrap().steps.is_empty());
+    assert!(engine.compare("мусор").is_err());
+    engine.load_demo().unwrap();
+
     // Разбор урона: цепочка сходится на каждом шаге и заканчивается тем же уроном, что в сводке.
     let dmg = engine.damage().unwrap();
     assert_eq!((dmg.skill.as_str(), dmg.main_type.as_str()), ("Spark", "Lightning"));

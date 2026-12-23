@@ -51,7 +51,7 @@ impl Default for ItemsView {
     }
 }
 
-fn slot_key(slot: &str) -> &'static str {
+pub fn slot_key(slot: &str) -> &'static str {
     match slot {
         "Weapon 1" => "slot.weapon1",
         "Weapon 2" => "slot.weapon2",
@@ -66,7 +66,7 @@ fn slot_key(slot: &str) -> &'static str {
     }
 }
 
-fn rarity(code: &str) -> (&'static str, Color32) {
+pub fn rarity(code: &str) -> (&'static str, Color32) {
     match code {
         "UNIQUE" | "RELIC" => ("rarity.unique", Color32::from_rgb(0xd9, 0x9a, 0x62)),
         "RARE" => ("rarity.rare", Color32::from_rgb(0xe3, 0xd5, 0x8a)),

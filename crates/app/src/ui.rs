@@ -8,6 +8,7 @@ use anyhow::{anyhow, Result};
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::Summary;
 
+use crate::compare_view::CompareView;
 use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
@@ -42,6 +43,10 @@ pub struct Start {
     pub try_text: Option<String>,
     /// Открыть разбор урона.
     pub damage: bool,
+    /// Открыть сравнение с билдом из этого кода.
+    pub compare: Option<String>,
+    /// После сравнения забрать эту часть, тем же путём, что и кнопка.
+    pub take_part: Option<String>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -50,6 +55,7 @@ enum Tab {
     Tree,
     Items,
     Damage,
+    Compare,
 }
 
 pub fn run(start: Start) -> Result<()> {
@@ -105,9 +111,11 @@ struct App {
     tree: Option<TreeView>,
     items: ItemsView,
     damage: DamageView,
+    compare: CompareView,
     tab: Tab,
     start_hover: Option<u32>,
     start_take: Option<u32>,
+    start_take_part: Option<String>,
     busy: bool,
     error: Option<Failure>,
     tr: Tr,
@@ -148,17 +156,21 @@ impl App {
                 items
             },
             damage: DamageView::default(),
+            compare: CompareView::with_code(start.compare.clone()),
             tab: if start.tree {
                 Tab::Tree
             } else if start.items {
                 Tab::Items
             } else if start.damage {
                 Tab::Damage
+            } else if start.compare.is_some() {
+                Tab::Compare
             } else {
                 Tab::Overview
             },
             start_hover: start.hover,
             start_take: start.take,
+            start_take_part: start.take_part,
             busy: true,
             error: None,
             tr: Tr::new(start.lang.unwrap_or_else(saved_lang)),
@@ -183,6 +195,7 @@ impl App {
                             self.tree = None;
                             self.items.reset();
                             self.damage.reset();
+                            self.compare.invalidate();
                             if !is_demo {
                                 self.import_open = false;
                                 self.code.clear();
@@ -191,6 +204,7 @@ impl App {
                         None => {
                             self.items.invalidate();
                             self.damage.invalidate();
+                            self.compare.invalidate();
                             if let Some(t) = &mut self.tree {
                                 t.set_state(&state);
                             }
@@ -216,6 +230,17 @@ impl App {
                 Reply::Item(detail) => self.items.set_detail(detail),
                 Reply::Trial(detail) => self.items.set_trial(detail),
                 Reply::Damage(data) => self.damage.set(*data),
+                Reply::Compared(data) => {
+                    self.compare.set(*data);
+                    if let Some(part) = self.start_take_part.take() {
+                        self.busy = true;
+                        self.worker.send(Cmd::Take(part));
+                    }
+                }
+                Reply::CompareFailed(e) => {
+                    self.compare.failed();
+                    self.error = Some(e);
+                }
                 Reply::Failed(e) => {
                     self.busy = false;
                     self.error = Some(e);
@@ -235,6 +260,7 @@ impl App {
             Tab::Tree => !self.busy && self.tree.as_ref().is_some_and(|t| t.settled()),
             Tab::Items => !self.busy && self.items.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
+            Tab::Compare => !self.busy && self.start_take_part.is_none() && self.compare.settled(),
             Tab::Overview => true,
         };
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
@@ -314,9 +340,13 @@ impl App {
                 None => {}
             }
             ui.add_space(26.0);
-            for (tab, key) in
-                [(Tab::Overview, "tab.overview"), (Tab::Tree, "tab.tree"), (Tab::Items, "tab.items"), (Tab::Damage, "tab.damage")]
-            {
+            for (tab, key) in [
+                (Tab::Overview, "tab.overview"),
+                (Tab::Tree, "tab.tree"),
+                (Tab::Items, "tab.items"),
+                (Tab::Damage, "tab.damage"),
+                (Tab::Compare, "tab.compare"),
+            ] {
                 let title = self.tr.t(key);
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
                 if ui.add(egui::Button::new(text).frame(false)).clicked() {
@@ -428,6 +458,18 @@ impl App {
                 None => {
                     ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));
                 }
+            }
+            return;
+        }
+        if self.tab == Tab::Compare {
+            let wish = self.compare.ui(ui, &self.tr, self.busy);
+            if let Some(code) = wish.compare {
+                self.error = None;
+                self.worker.send(Cmd::Compare(code));
+            }
+            if let Some(part) = wish.take {
+                self.busy = true;
+                self.worker.send(Cmd::Take(part));
             }
             return;
         }
