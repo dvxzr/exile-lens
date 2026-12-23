@@ -21,6 +21,26 @@ mod tree;
 pub use icons::{build_icon_sheets, IconRef, IconSheet};
 pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
 
+/// Почему код билда не удалось прочитать. Окно показывает эти причины на языке пользователя.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeError {
+    Empty,
+    NotACode,
+    Damaged,
+}
+
+impl std::fmt::Display for CodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            CodeError::Empty => "the build code is empty",
+            CodeError::NotACode => "this is not a build code: it contains characters a code cannot have",
+            CodeError::Damaged => "the build code is damaged or was not pasted in full",
+        })
+    }
+}
+
+impl std::error::Error for CodeError {}
+
 const BOOT: &str = include_str!("boot.lua");
 const TREE: &str = include_str!("tree.lua");
 
@@ -59,10 +79,10 @@ impl Engine {
     pub fn start(pob_root: &Path, user_dir: &Path) -> Result<Engine> {
         let src = pob_root.join("src");
         if !src.join("Launch.lua").is_file() {
-            bail!("в папке {} нет исходников Path of Building 2", pob_root.display());
+            bail!("{} does not contain the Path of Building 2 sources", pob_root.display());
         }
-        std::fs::create_dir_all(user_dir).with_context(|| format!("не удалось создать {}", user_dir.display()))?;
-        std::env::set_current_dir(&src).with_context(|| format!("не удалось перейти в {}", src.display()))?;
+        std::fs::create_dir_all(user_dir).with_context(|| format!("could not create {}", user_dir.display()))?;
+        std::env::set_current_dir(&src).with_context(|| format!("could not enter {}", src.display()))?;
 
         // Коду PoB нужны все стандартные библиотеки LuaJIT, в том числе debug.
         let lua = unsafe { Lua::unsafe_new() };
@@ -79,7 +99,7 @@ impl Engine {
         lx(host.set("time", lx(lua.create_function(move |_, ()| Ok(started.elapsed().as_millis() as f64)))?))?;
         lx(host.set("user", user_dir.to_string_lossy().replace('\\', "/")))?;
         lx(lua.globals().set("__lens", host))?;
-        lx(lua.load(BOOT).set_name("=exile-lens/boot.lua").exec()).context("Path of Building не запустился")?;
+        lx(lua.load(BOOT).set_name("=exile-lens/boot.lua").exec()).context("Path of Building failed to start")?;
         let lens: Table = lx(lua.load(TREE).set_name("=exile-lens/tree.lua").eval())?;
         lx(lua.globals().set("__lensTree", lens))?;
         Ok(Engine { lua })
@@ -184,7 +204,7 @@ impl Engine {
     fn check(&self) -> Result<()> {
         let msg: Option<String> = lx(self.lua.load("local m = __mainObject__.promptMsg __mainObject__.promptMsg = nil return m").eval())?;
         match msg {
-            Some(m) => bail!("Path of Building сообщил об ошибке: {m}"),
+            Some(m) => bail!("Path of Building reported an error: {m}"),
             None => Ok(()),
         }
     }
@@ -202,23 +222,23 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>> {
 
 fn deflate(data: &[u8]) -> Vec<u8> {
     let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
-    enc.write_all(data).expect("запись в память");
-    enc.finish().expect("запись в память")
+    enc.write_all(data).expect("writing to memory");
+    enc.finish().expect("writing to memory")
 }
 
 /// Превращает код билда в XML. Код это XML, сжатый zlib и записанный в base64 для ссылок.
 pub fn decode_code(code: &str) -> Result<String> {
     let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if clean.is_empty() {
-        bail!("код билда пустой");
+        return Err(CodeError::Empty.into());
     }
     let raw = URL_SAFE
         .decode(&clean)
         .or_else(|_| URL_SAFE_NO_PAD.decode(clean.trim_end_matches('=')))
         .or_else(|_| base64::engine::general_purpose::STANDARD.decode(&clean))
-        .map_err(|_| anyhow!("это не код билда: в нём есть лишние символы"))?;
-    let xml = inflate(&raw).map_err(|_| anyhow!("код билда повреждён или вставлен не целиком"))?;
-    String::from_utf8(xml).map_err(|_| anyhow!("код билда повреждён: внутри не текст"))
+        .map_err(|_| CodeError::NotACode)?;
+    let xml = inflate(&raw).map_err(|_| CodeError::Damaged)?;
+    Ok(String::from_utf8(xml).map_err(|_| CodeError::Damaged)?)
 }
 
 /// Превращает XML билда в код для обмена.
@@ -241,9 +261,10 @@ mod tests {
 
     #[test]
     fn bad_codes_are_explained() {
-        assert!(decode_code("").unwrap_err().to_string().contains("пустой"));
-        assert!(decode_code("это не код").unwrap_err().to_string().contains("не код"));
+        let kind = |code: &str| decode_code(code).unwrap_err().downcast::<CodeError>().unwrap();
+        assert_eq!(kind(""), CodeError::Empty);
+        assert_eq!(kind("это не код"), CodeError::NotACode);
         let code = encode_code("<a/>");
-        assert!(decode_code(&code[..code.len() / 2]).is_err());
+        assert_eq!(kind(&code[..code.len() / 2]), CodeError::Damaged);
     }
 }

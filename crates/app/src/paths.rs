@@ -26,19 +26,24 @@ pub fn pob_root() -> Result<PathBuf> {
             }
         }
     }
-    bail!("не нашёл Path of Building 2. Скачай его командой «git submodule update --init» в папке проекта или укажи путь в переменной EXILE_LENS_POB")
+    bail!("Path of Building 2 was not found. Download it with \"git submodule update --init\" in the project folder or set its path in EXILE_LENS_POB")
 }
 
 fn has_pob(dir: &Path) -> bool {
     dir.join("src/Launch.lua").is_file()
 }
 
-/// Папка для настроек, которые пишет движок.
-pub fn user_dir() -> PathBuf {
+/// Папка с данными программы: настройки и то, что пишет движок.
+pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_DATA_HOME"))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(std::env::temp_dir);
-    base.join("Exile Lens").join("pob")
+    base.join("Exile Lens")
+}
+
+/// Папка для настроек, которые пишет движок.
+pub fn user_dir() -> PathBuf {
+    data_dir().join("pob")
 }

@@ -127,7 +127,7 @@ pub fn strip_colors(text: &str) -> String {
 impl Engine {
     fn call_json<T: serde::de::DeserializeOwned>(&self, func: &str, arg: Option<u32>) -> Result<T> {
         let text = self.call_lens(func, arg)?;
-        serde_json::from_str(&text).map_err(|e| anyhow!("движок вернул непонятные данные о дереве ({func}): {e}"))
+        serde_json::from_str(&text).map_err(|e| anyhow!("the engine returned tree data that cannot be read ({func}): {e}"))
     }
 
     /// Все узлы и связи дерева для загруженного билда.

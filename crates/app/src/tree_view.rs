@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{NodeKind, NodePreview, Tree, TreeState};
 
-use crate::ui::{num, DIM, INK, MID, UP, WARN};
+use crate::i18n::Tr;
+use crate::ui::{DIM, INK, MID, UP, WARN};
 use crate::worker::TreeBundle;
 
 const EDGE: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x33);
@@ -180,31 +181,31 @@ impl TreeView {
         ((min + max) / 2.0, zoom)
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
         let mut wish = Wish::default();
         let mut fit_to: Option<bool> = None;
         let mut zoom_by = 1.0;
         ui.horizontal(|ui| {
-            if ui.button("К билду").clicked() {
+            if ui.button(tr.t("tree.fit")).clicked() {
                 fit_to = Some(false);
             }
-            if ui.button("Всё дерево").clicked() {
+            if ui.button(tr.t("tree.all")).clicked() {
                 fit_to = Some(true);
             }
-            if ui.button("−").on_hover_text("Отдалить").clicked() {
+            if ui.button("−").on_hover_text(tr.t("tree.zoom_out")).clicked() {
                 zoom_by = 1.0 / 1.5;
             }
-            if ui.button("+").on_hover_text("Приблизить").clicked() {
+            if ui.button("+").on_hover_text(tr.t("tree.zoom_in")).clicked() {
                 zoom_by = 1.5;
             }
-            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Найти узел, например lightning").desired_width(260.0));
+            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr.t("tree.search")).desired_width(260.0));
             let needle = self.search.trim().to_lowercase();
             if !needle.is_empty() {
                 let found = self.nodes.iter().filter(|n| self.visible(n) && n.text.contains(&needle)).count();
-                ui.label(RichText::new(format!("Найдено: {found}")).color(DIM));
+                ui.label(RichText::new(tr.f("tree.found", &[("n", &found.to_string())])).color(DIM));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(format!("Взято очков: {}", self.used)).color(MID));
+                ui.label(RichText::new(tr.f("tree.used", &[("n", &self.used.to_string())])).color(MID));
             });
         });
         ui.add_space(6.0);
@@ -379,7 +380,7 @@ impl TreeView {
         if let Some(i) = self.hover.and_then(|id| self.index.get(&id)) {
             let n = &self.nodes[*i];
             let anchor = to_screen(n.pos) + Vec2::new((n.radius * zoom).max(8.0) + 16.0, -20.0);
-            self.tooltip(ui.ctx(), rect, anchor, n);
+            self.tooltip(ui.ctx(), tr, rect, anchor, n);
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         wish
@@ -389,7 +390,7 @@ impl TreeView {
         self.center + (p - rect.center()) / self.zoom
     }
 
-    fn tooltip(&self, ctx: &egui::Context, rect: Rect, anchor: Pos2, n: &Node) {
+    fn tooltip(&self, ctx: &egui::Context, tr: &Tr, rect: Rect, anchor: Pos2, n: &Node) {
         let width = 330.0;
         // Если справа не помещается, показываем слева от узла.
         let x = if anchor.x + width + 30.0 > rect.right() {
@@ -411,14 +412,14 @@ impl TreeView {
                         ui.spacing_mut().item_spacing.y = 3.0;
                         ui.label(RichText::new(&n.name).size(17.0).variation("wght", 500.0));
                         let kind = match n.kind {
-                            NodeKind::Normal => "Обычный узел",
-                            NodeKind::Notable => "Значимый узел",
-                            NodeKind::Keystone => "Ключевой узел",
-                            NodeKind::Socket => "Гнездо самоцвета",
-                            NodeKind::Mastery => "Мастерство",
-                            NodeKind::ClassStart | NodeKind::AscendClassStart => "Начало",
+                            NodeKind::Normal => "kind.normal",
+                            NodeKind::Notable => "kind.notable",
+                            NodeKind::Keystone => "kind.keystone",
+                            NodeKind::Socket => "kind.socket",
+                            NodeKind::Mastery => "kind.mastery",
+                            NodeKind::ClassStart | NodeKind::AscendClassStart => "kind.start",
                         };
-                        ui.label(RichText::new(kind).size(13.0).color(DIM));
+                        ui.label(RichText::new(tr.t(kind)).size(13.0).color(DIM));
                         ui.add_space(4.0);
                         for line in &n.stats {
                             ui.label(RichText::new(line).color(MID));
@@ -430,33 +431,26 @@ impl TreeView {
                             Some((id, p)) if *id == n.id => {
                                 let cost = p.path.len();
                                 if cost == 0 {
-                                    ui.label(RichText::new("Сюда пока нет пути от взятых узлов.").color(DIM));
+                                    ui.label(RichText::new(tr.t("tip.no_path")).color(DIM));
                                     return;
                                 }
-                                let (verb, alone) = if p.removing {
-                                    ("Вернёт", "Клик уберёт узел.")
-                                } else {
-                                    ("Займёт", "Клик возьмёт узел.")
+                                let key = match (p.removing, cost > 1) {
+                                    (false, false) => "tip.add_one",
+                                    (false, true) => "tip.add_path",
+                                    (true, false) => "tip.remove_one",
+                                    (true, true) => "tip.remove_path",
                                 };
-                                let with_path = if p.removing {
-                                    "Клик уберёт его и всё, что от него зависит."
-                                } else {
-                                    "Клик возьмёт его вместе с путём."
-                                };
-                                ui.label(
-                                    RichText::new(format!("{verb} {}. {}", points(cost), if cost > 1 { with_path } else { alone }))
-                                        .color(DIM),
-                                );
-                                let lines = changes(p);
+                                ui.label(RichText::new(tr.f(key, &[("points", &tr.points(cost))])).color(DIM));
+                                let lines = changes(p, tr);
                                 if lines.is_empty() {
-                                    ui.label(RichText::new("Урон и запас от этого не изменятся.").color(DIM));
+                                    ui.label(RichText::new(tr.t("tip.no_change")).color(DIM));
                                 }
                                 for (text, good) in lines {
                                     ui.label(RichText::new(text).color(if good { UP } else { WARN }));
                                 }
                             }
                             _ => {
-                                ui.label(RichText::new("Считаю, что это даст…").color(DIM));
+                                ui.label(RichText::new(tr.t("tip.wait")).color(DIM));
                             }
                         }
                     });
@@ -465,45 +459,37 @@ impl TreeView {
     }
 }
 
-fn points(n: usize) -> String {
-    let word = match (n % 10, n % 100) {
-        (1, x) if x != 11 => "очко",
-        (2..=4, x) if !(12..=14).contains(&x) => "очка",
-        _ => "очков",
-    };
-    format!("{n} {word}")
-}
-
 /// Строки вида «+37,9% урона в секунду». Второе значение говорит, к лучшему ли изменение.
-fn changes(p: &NodePreview) -> Vec<(String, bool)> {
-    // Название, как показывать: в процентах от прежнего значения или разницей.
+fn changes(p: &NodePreview, tr: &Tr) -> Vec<(String, bool)> {
+    // Показатель PoB, ключ подписи, показывать ли в процентах от прежнего значения, единица.
     const SHOWN: &[(&str, &str, bool, &str)] = &[
-        ("CombinedDPS", "урона в секунду", true, ""),
-        ("Speed", "ударов в секунду", true, ""),
-        ("CritChance", "к шансу крита", false, "%"),
-        ("Life", "здоровья", true, ""),
-        ("EnergyShield", "энергощита", true, ""),
-        ("Mana", "маны", true, ""),
-        ("Spirit", "духа", false, ""),
-        ("Armour", "брони", true, ""),
-        ("Evasion", "уклонения", true, ""),
-        ("FireResist", "к сопротивлению огню", false, "%"),
-        ("ColdResist", "к сопротивлению холоду", false, "%"),
-        ("LightningResist", "к сопротивлению молнии", false, "%"),
-        ("ChaosResist", "к сопротивлению хаосу", false, "%"),
-        ("Str", "силы", false, ""),
-        ("Dex", "ловкости", false, ""),
-        ("Int", "интеллекта", false, ""),
+        ("CombinedDPS", "gain.dps", true, ""),
+        ("Speed", "gain.rate", true, ""),
+        ("CritChance", "gain.crit", false, "%"),
+        ("Life", "gain.life", true, ""),
+        ("EnergyShield", "gain.es", true, ""),
+        ("Mana", "gain.mana", true, ""),
+        ("Spirit", "gain.spirit", false, ""),
+        ("Armour", "gain.armour", true, ""),
+        ("Evasion", "gain.evasion", true, ""),
+        ("FireResist", "gain.res_fire", false, "%"),
+        ("ColdResist", "gain.res_cold", false, "%"),
+        ("LightningResist", "gain.res_lightning", false, "%"),
+        ("ChaosResist", "gain.res_chaos", false, "%"),
+        ("Str", "gain.str", false, ""),
+        ("Dex", "gain.dex", false, ""),
+        ("Int", "gain.int", false, ""),
     ];
     let mut out = Vec::new();
     for (key, label, percent, unit) in SHOWN {
         let Some(c) = p.changes.iter().find(|c| c.key == *key) else { continue };
         let diff = c.after - c.before;
         let sign = if diff > 0.0 { "+" } else { "" };
+        let label = tr.t(label);
         let text = if *percent && c.before.abs() > 1e-9 {
-            format!("{sign}{}% {label}", num(diff / c.before * 100.0, 1))
+            format!("{sign}{}% {label}", tr.num(diff / c.before * 100.0, 1))
         } else {
-            format!("{sign}{}{unit} {label}", num(diff, if diff.fract().abs() < 1e-9 { 0 } else { 1 }))
+            format!("{sign}{}{unit} {label}", tr.num(diff, if diff.fract().abs() < 1e-9 { 0 } else { 1 }))
         };
         out.push((text, diff > 0.0));
     }
@@ -548,16 +534,8 @@ fn build_edges(tree: &Tree, nodes: &[Node], index: &HashMap<u32, usize>) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
     use exile_lens_engine::StatChange;
-
-    #[test]
-    fn points_are_declined() {
-        assert_eq!(points(1), "1 очко");
-        assert_eq!(points(3), "3 очка");
-        assert_eq!(points(8), "8 очков");
-        assert_eq!(points(11), "11 очков");
-        assert_eq!(points(21), "21 очко");
-    }
 
     #[test]
     fn changes_read_as_text() {
@@ -567,10 +545,13 @@ mod tests {
             removing: false,
             changes: vec![c("CombinedDPS", 100.0, 137.9), c("Int", 15.0, 25.0), c("FireResist", -60.0, -75.0), c("TotalDPS", 1.0, 2.0)],
         };
-        let lines = changes(&p);
-        assert_eq!(lines[0], ("+37,9% урона в секунду".to_string(), true));
-        assert_eq!(lines[1], ("−15% к сопротивлению огню".to_string(), false));
-        assert_eq!(lines[2], ("+10 интеллекта".to_string(), true));
-        assert_eq!(lines.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
+        let ru = changes(&p, &Tr::new(Lang::Ru));
+        assert_eq!(ru[0], ("+37,9% урона в секунду".to_string(), true));
+        assert_eq!(ru[1], ("−15% к сопротивлению огню".to_string(), false));
+        assert_eq!(ru[2], ("+10 интеллекта".to_string(), true));
+        assert_eq!(ru.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
+        let en = changes(&p, &Tr::new(Lang::En));
+        assert_eq!(en[0].0, "+37.9% damage per second");
+        assert_eq!(en[2].0, "+10 Intelligence");
     }
 }

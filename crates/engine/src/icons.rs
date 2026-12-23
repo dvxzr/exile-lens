@@ -50,7 +50,7 @@ pub fn build_icon_sheets(pob_root: &Path, tree: &Tree) -> Result<(Vec<IconSheet>
         let rows = count.div_ceil(cols).max(1);
         let mut rgba = vec![0u8; (cols * cell * rows * cell * 4) as usize];
         for ((file, index), slot) in &slots[i] {
-            let dds = files[file].as_ref().expect("файл открыт выше");
+            let dds = files[file].as_ref().expect("the file was opened above");
             let icon = round(&resize(&dds.layer(*index)?, dds.width, dds.height, cell), cell);
             let (ox, oy) = ((slot % cols) * cell, (slot / cols) * cell);
             for y in 0..cell {
@@ -77,20 +77,20 @@ const HEADER: usize = 148;
 
 impl Dds {
     fn open(path: &Path) -> Result<Dds> {
-        let packed = std::fs::read(path).with_context(|| format!("не удалось прочитать {}", path.display()))?;
+        let packed = std::fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
         let mut data = Vec::new();
         ruzstd::decoding::StreamingDecoder::new(packed.as_slice())
             .map_err(|e| anyhow!("{}: {e}", path.display()))?
             .read_to_end(&mut data)
-            .with_context(|| format!("{} повреждён", path.display()))?;
+            .with_context(|| format!("{} is damaged", path.display()))?;
         let u32_at = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         let (Some(height), Some(width), Some(mips), Some(format), Some(layers)) =
             (u32_at(12), u32_at(16), u32_at(28), u32_at(128), u32_at(140))
         else {
-            bail!("{} слишком короткий", path.display());
+            bail!("{} is too short", path.display());
         };
         if &data[..4] != b"DDS " || !(70..=72).contains(&format) {
-            bail!("{}: это не набор картинок BC1", path.display());
+            bail!("{} is not a set of BC1 images", path.display());
         }
         let stride = (0..mips.max(1)).map(|k| blocks(width >> k) * blocks(height >> k) * 8).sum();
         Ok(Dds { data, width, height, layers, stride })
@@ -100,7 +100,7 @@ impl Dds {
     fn layer(&self, index: u32) -> Result<Vec<u8>> {
         let (bw, bh) = (blocks(self.width), blocks(self.height));
         let start = HEADER + self.stride * (index as usize - 1);
-        let src = self.data.get(start..start + bw * bh * 8).ok_or_else(|| anyhow!("в файле нет картинки {index}"))?;
+        let src = self.data.get(start..start + bw * bh * 8).ok_or_else(|| anyhow!("the file has no image number {index}"))?;
         let (w, h) = (self.width as usize, self.height as usize);
         let mut out = vec![0u8; w * h * 4];
         for (i, block) in src.as_chunks::<8>().0.iter().enumerate() {

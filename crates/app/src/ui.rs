@@ -8,9 +8,10 @@ use anyhow::{anyhow, Result};
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::Summary;
 
+use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::paths;
 use crate::tree_view::TreeView;
-use crate::worker::{Cmd, Reply, Worker};
+use crate::worker::{Cmd, Failure, Reply, Worker};
 
 pub const BG: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0a);
 pub const PANEL: Color32 = Color32::from_rgb(0x0e, 0x0e, 0x0f);
@@ -31,6 +32,8 @@ pub struct Start {
     pub hover: Option<u32>,
     /// Взять этот узел сразу после загрузки, тем же путём, что и клик.
     pub take: Option<u32>,
+    /// Язык на этот запуск. Без него берётся сохранённый выбор.
+    pub lang: Option<Lang>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -48,7 +51,7 @@ pub fn run(start: Start) -> Result<()> {
         ..Default::default()
     };
     eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
-        .map_err(|e| anyhow!("окно не открылось: {e}"))
+        .map_err(|e| anyhow!("the window did not open: {e}"))
 }
 
 fn display() -> FontFamily {
@@ -94,7 +97,8 @@ struct App {
     start_hover: Option<u32>,
     start_take: Option<u32>,
     busy: bool,
-    error: Option<String>,
+    error: Option<Failure>,
+    tr: Tr,
     import_open: bool,
     code: String,
     filter: String,
@@ -125,6 +129,7 @@ impl App {
             start_take: start.take,
             busy: true,
             error: None,
+            tr: Tr::new(start.lang.unwrap_or_else(saved_lang)),
             import_open: false,
             code: String::new(),
             filter: String::new(),
@@ -198,10 +203,10 @@ impl App {
                 match image::RgbaImage::from_raw(w as u32, h as u32, img.as_raw().to_vec()) {
                     Some(png) => {
                         if let Err(e) = png.save(&path) {
-                            eprintln!("не удалось сохранить снимок: {e}");
+                            eprintln!("could not save the screenshot: {e}");
                         }
                     }
-                    None => eprintln!("снимок окна пришёл в неожиданном виде"),
+                    None => eprintln!("the window screenshot came in an unexpected shape"),
                 }
                 done.store(true, Ordering::Relaxed);
                 wake.request_repaint();
@@ -239,9 +244,9 @@ impl App {
             match &self.build {
                 Some((s, demo)) => {
                     let name = if *demo {
-                        "Пример: Искра"
+                        self.tr.t("app.example")
                     } else if s.name.is_empty() {
-                        "Билд из кода"
+                        self.tr.t("app.from_code")
                     } else {
                         &s.name
                     };
@@ -254,28 +259,39 @@ impl App {
                         } else {
                             format!("{}, {}", s.ascendancy, s.class)
                         };
-                        ui.label(RichText::new(format!("{class}, {} уровень", s.level)).size(13.0).color(DIM));
+                        let line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
+                        ui.label(RichText::new(line).size(13.0).color(DIM));
                     });
                 }
                 None if self.error.is_none() => {
-                    ui.label(RichText::new("Запускаю движок расчёта…").color(DIM));
+                    ui.label(RichText::new(self.tr.t("app.starting")).color(DIM));
                 }
                 None => {}
             }
             ui.add_space(26.0);
-            for (tab, title) in [(Tab::Overview, "Обзор"), (Tab::Tree, "Дерево")] {
+            for (tab, title) in [(Tab::Overview, self.tr.t("tab.overview")), (Tab::Tree, self.tr.t("tab.tree"))] {
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
                 if ui.add(egui::Button::new(text).frame(false)).clicked() {
                     self.tab = tab;
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if self.import_open { "Закрыть" } else { "Открыть код билда" };
+                let mut chosen = self.tr.lang;
+                egui::ComboBox::from_id_salt("lang").selected_text(chosen.native()).show_ui(ui, |ui| {
+                    for lang in Lang::ALL {
+                        ui.selectable_value(&mut chosen, lang, lang.native());
+                    }
+                });
+                if chosen != self.tr.lang {
+                    self.tr = Tr::new(chosen);
+                    save_lang(chosen);
+                }
+                let label = self.tr.t(if self.import_open { "import.close" } else { "import.open" });
                 if ui.button(label).clicked() {
                     self.import_open = !self.import_open;
                 }
                 if self.busy && self.build.is_some() {
-                    ui.label(RichText::new("Считаю…").color(DIM));
+                    ui.label(RichText::new(self.tr.t("app.calculating")).color(DIM));
                 }
             });
         });
@@ -283,57 +299,47 @@ impl App {
 
     fn side(&mut self, ui: &mut egui::Ui) {
         let Some((s, _)) = &self.build else {
-            ui.label(RichText::new("Здесь появятся урон и запас персонажа.").color(DIM));
+            ui.label(RichText::new(self.tr.t("side.empty")).color(DIM));
             return;
         };
-        let skill = if s.main_skill.is_empty() { "Умение не выбрано" } else { &s.main_skill };
+        let tr = &self.tr;
+        let skill = if s.main_skill.is_empty() { tr.t("side.no_skill") } else { &s.main_skill };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(RichText::new(skill).variation("wght", 500.0));
-            ui.label(RichText::new(", урон в секунду").color(DIM));
+            ui.label(RichText::new(tr.t("side.dps")).color(DIM));
         });
         let dps = [s.stat("CombinedDPS"), s.stat("TotalDPS")].into_iter().fold(0.0, f64::max);
-        ui.label(RichText::new(num(dps, 0)).family(display()).size(58.0).variation("wght", 500.0));
+        ui.label(RichText::new(tr.num(dps, 0)).family(display()).size(58.0).variation("wght", 500.0));
         ui.add_space(6.0);
 
         egui::ScrollArea::vertical().show(ui, |ui| {
-            section(
-                ui,
-                "Удар",
-                s,
-                &[
-                    ("Средний удар", "AverageHit", 0, ""),
-                    ("Ударов в секунду", "Speed", 2, ""),
-                    ("Шанс крита", "CritChance", 1, "%"),
-                    ("Множитель крита", "CritMultiplier", 2, "×"),
-                    ("Стоимость, маны", "ManaCost", 0, ""),
-                ],
-            );
-            section(
-                ui,
-                "Запас",
-                s,
-                &[
-                    ("Здоровье", "Life", 0, ""),
-                    ("Энергощит", "EnergyShield", 0, ""),
-                    ("Мана", "Mana", 0, ""),
-                    ("Дух", "Spirit", 0, ""),
-                    ("Броня", "Armour", 0, ""),
-                    ("Уклонение", "Evasion", 0, ""),
-                ],
-            );
-            section(
-                ui,
-                "Сопротивления",
-                s,
-                &[
-                    ("Огонь", "FireResist", 0, "%"),
-                    ("Холод", "ColdResist", 0, "%"),
-                    ("Молния", "LightningResist", 0, "%"),
-                    ("Хаос", "ChaosResist", 0, "%"),
-                ],
-            );
-            section(ui, "Характеристики", s, &[("Сила", "Str", 0, ""), ("Ловкость", "Dex", 0, ""), ("Интеллект", "Int", 0, "")]);
+            let hit = [
+                ("stat.avg_hit", "AverageHit", 0, ""),
+                ("stat.rate", "Speed", 2, ""),
+                ("stat.crit", "CritChance", 1, "%"),
+                ("stat.crit_mult", "CritMultiplier", 2, "×"),
+                ("stat.cost", "ManaCost", 0, ""),
+            ];
+            let pools = [
+                ("stat.life", "Life", 0, ""),
+                ("stat.es", "EnergyShield", 0, ""),
+                ("stat.mana", "Mana", 0, ""),
+                ("stat.spirit", "Spirit", 0, ""),
+                ("stat.armour", "Armour", 0, ""),
+                ("stat.evasion", "Evasion", 0, ""),
+            ];
+            let res = [
+                ("res.fire", "FireResist", 0, "%"),
+                ("res.cold", "ColdResist", 0, "%"),
+                ("res.lightning", "LightningResist", 0, "%"),
+                ("res.chaos", "ChaosResist", 0, "%"),
+            ];
+            let attrs = [("attr.str", "Str", 0, ""), ("attr.dex", "Dex", 0, ""), ("attr.int", "Int", 0, "")];
+            section(ui, tr, "side.hit", s, &hit);
+            section(ui, tr, "side.pools", s, &pools);
+            section(ui, tr, "side.res", s, &res);
+            section(ui, tr, "side.attrs", s, &attrs);
         });
     }
 
@@ -343,19 +349,23 @@ impl App {
             ui.add_space(14.0);
         }
         if let Some(e) = &self.error {
-            ui.label(RichText::new(e).color(WARN));
+            let text = match e.key {
+                Some(key) => self.tr.t(key).to_owned(),
+                None => self.tr.f("err.other", &[("detail", &e.detail)]),
+            };
+            ui.label(RichText::new(text).color(WARN));
             ui.add_space(10.0);
         }
         if self.build.is_none() {
             if self.error.is_none() {
-                ui.label(RichText::new("Загружаю данные игры, это занимает пару секунд.").color(DIM));
+                ui.label(RichText::new(self.tr.t("all.loading")).color(DIM));
             }
             return;
         }
         if self.tab == Tab::Tree {
             match &mut self.tree {
                 Some(tree) => {
-                    let wish = tree.ui(ui);
+                    let wish = tree.ui(ui, &self.tr);
                     if let Some(id) = wish.toggle {
                         self.busy = true;
                         self.worker.send(Cmd::Toggle(id));
@@ -365,27 +375,23 @@ impl App {
                     }
                 }
                 None => {
-                    ui.label(RichText::new("Готовлю дерево…").color(DIM));
+                    ui.label(RichText::new(self.tr.t("all.tree_loading")).color(DIM));
                 }
             }
             return;
         }
         let Some((s, demo)) = &self.build else { return };
-        ui.label(RichText::new("Все числа расчёта").family(display()).size(22.0).variation("wght", 500.0));
-        let about = if *demo {
-            "Это билд-пример. Нажми «Открыть код билда» и вставь код из Path of Building 2, чтобы увидеть свой."
-        } else {
-            "Числа считает движок Path of Building 2, поэтому они совпадают с оригиналом."
-        };
+        ui.label(RichText::new(self.tr.t("all.title")).family(display()).size(22.0).variation("wght", 500.0));
+        let about = self.tr.t(if *demo { "all.about_example" } else { "all.about" });
         ui.label(RichText::new(about).color(DIM));
         ui.add_space(10.0);
-        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Найти показатель, например Life или DPS").desired_width(380.0));
+        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(self.tr.t("all.filter")).desired_width(380.0));
         ui.add_space(8.0);
 
         let needle = self.filter.trim().to_lowercase();
         let rows: Vec<(&String, &f64)> =
             s.stats.iter().filter(|(k, v)| **v != 0.0 && (needle.is_empty() || k.to_lowercase().contains(&needle))).collect();
-        ui.label(RichText::new(format!("Показано: {}. Нулевые скрыты.", rows.len())).size(13.0).color(DIM));
+        ui.label(RichText::new(self.tr.f("all.shown", &[("n", &rows.len().to_string())])).size(13.0).color(DIM));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let width = ui.available_width();
@@ -395,7 +401,7 @@ impl App {
                     ui.label(RichText::new(k.as_str()).color(MID));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(26.0);
-                        ui.label(num(**v, if v.fract() == 0.0 { 0 } else { 2 }));
+                        ui.label(self.tr.num(**v, if v.fract() == 0.0 { 0 } else { 2 }));
                     });
                     if (i + 1) % cols == 0 {
                         ui.end_row();
@@ -407,19 +413,24 @@ impl App {
 
     fn import(&mut self, ui: &mut egui::Ui) {
         Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
-            ui.label(RichText::new("Код билда").variation("wght", 500.0));
-            ui.label(RichText::new("В Path of Building 2 он лежит в разделе Import/Export, кнопка Generate.").size(13.0).color(DIM));
+            ui.label(RichText::new(self.tr.t("import.title")).variation("wght", 500.0));
+            ui.label(RichText::new(self.tr.t("import.hint")).size(13.0).color(DIM));
             ui.add_space(4.0);
-            ui.add(egui::TextEdit::multiline(&mut self.code).desired_rows(3).desired_width(f32::INFINITY).hint_text("Вставь код сюда"));
+            ui.add(
+                egui::TextEdit::multiline(&mut self.code)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(self.tr.t("import.placeholder")),
+            );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let ready = !self.code.trim().is_empty() && !self.busy;
-                if ui.add_enabled(ready, egui::Button::new("Открыть билд")).clicked() {
+                if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked() {
                     self.busy = true;
                     self.error = None;
                     self.worker.send(Cmd::LoadCode(self.code.clone()));
                 }
-                if ui.button("Вернуть пример").clicked() && !self.busy {
+                if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
                     self.busy = true;
                     self.worker.send(Cmd::Demo);
                 }
@@ -428,7 +439,7 @@ impl App {
     }
 }
 
-fn section(ui: &mut egui::Ui, title: &str, s: &Summary, rows: &[(&str, &str, usize, &str)]) {
+fn section(ui: &mut egui::Ui, tr: &Tr, title: &str, s: &Summary, rows: &[(&str, &str, usize, &str)]) {
     let shown: Vec<_> = rows.iter().filter(|r| s.stat(r.1) != 0.0).collect();
     if shown.is_empty() {
         return;
@@ -436,48 +447,13 @@ fn section(ui: &mut egui::Ui, title: &str, s: &Summary, rows: &[(&str, &str, usi
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(4.0);
-    ui.label(RichText::new(title).size(13.0).color(DIM));
+    ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
     for (label, key, decimals, unit) in shown {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(*label).color(MID));
+            ui.label(RichText::new(tr.t(label)).color(MID));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{}{}", num(s.stat(key), *decimals), unit));
+                ui.label(format!("{}{}", tr.num(s.stat(key), *decimals), unit));
             });
         });
-    }
-}
-
-/// Число по-русски: разряды через пробел, дробная часть через запятую.
-pub fn num(v: f64, decimals: usize) -> String {
-    let text = format!("{:.*}", decimals, v.abs());
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut out = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            out.push('\u{a0}');
-        }
-        out.push(c);
-    }
-    let zero = int.chars().all(|c| c == '0') && frac.chars().all(|c| c == '0');
-    let sign = if v < 0.0 && !zero { "−" } else { "" };
-    if frac.is_empty() {
-        format!("{sign}{out}")
-    } else {
-        format!("{sign}{out},{frac}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::num;
-
-    #[test]
-    fn numbers_read_like_russian_text() {
-        assert_eq!(num(5319.4, 0), "5\u{a0}319");
-        assert_eq!(num(1234567.0, 0), "1\u{a0}234\u{a0}567");
-        assert_eq!(num(14.94, 1), "14,9");
-        assert_eq!(num(-12.0, 0), "−12");
-        assert_eq!(num(-0.001, 2), "0,00");
-        assert_eq!(num(999.0, 0), "999");
     }
 }

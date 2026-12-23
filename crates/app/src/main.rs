@@ -5,8 +5,10 @@
 //! * `exile-lens stats <код или файл>` печатает итоги расчёта и выходит;
 //! * `exile-lens --screenshot <файл.png>` сохраняет снимок окна и выходит. Вместе с ним работают
 //!   `--tree` (открыть дерево), `--hover <номер узла>` (показать подсказку узла)
-//!   и `--take <номер узла>` (взять узел, как по клику).
+//!   и `--take <номер узла>` (взять узел, как по клику);
+//! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+mod i18n;
 mod paths;
 mod tree_view;
 mod ui;
@@ -27,23 +29,28 @@ fn main() -> Result<()> {
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--screenshot" => {
-                let Some(path) = it.next() else { bail!("после --screenshot нужен путь к файлу .png") };
+                let Some(path) = it.next() else { bail!("--screenshot needs a path to a .png file") };
                 // Движок меняет текущую папку, поэтому путь делаем полным заранее.
                 start.screenshot = Some(std::path::absolute(PathBuf::from(path))?);
             }
             "--tree" => start.tree = true,
+            "--lang" => {
+                let lang = it.next().and_then(|s| i18n::Lang::from_code(s));
+                let Some(lang) = lang else { bail!("--lang needs one of: {}", i18n::Lang::ALL.map(|l| l.code()).join(", ")) };
+                start.lang = Some(lang);
+            }
             "--take" => {
                 let id = it.next().and_then(|s| s.parse().ok());
-                let Some(id) = id else { bail!("после --take нужен номер узла дерева") };
+                let Some(id) = id else { bail!("--take needs a tree node number") };
                 start.take = Some(id);
             }
             "--hover" => {
                 let id = it.next().and_then(|s| s.parse().ok());
-                let Some(id) = id else { bail!("после --hover нужен номер узла дерева") };
+                let Some(id) = id else { bail!("--hover needs a tree node number") };
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("неизвестный параметр «{other}». Доступны: <код или файл>, stats <код или файл>, --screenshot <файл.png>, --tree, --hover <номер узла>, --take <номер узла>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>")
             }
             source => start.code = Some(read_code(source)?),
         }
@@ -54,19 +61,19 @@ fn main() -> Result<()> {
 /// Код билда можно передать текстом или путём к файлу с ним.
 fn read_code(source: &str) -> Result<String> {
     if std::path::Path::new(source).is_file() {
-        std::fs::read_to_string(source).with_context(|| format!("не удалось прочитать {source}"))
+        std::fs::read_to_string(source).with_context(|| format!("could not read {source}"))
     } else {
         Ok(source.to_owned())
     }
 }
 
 fn stats(source: Option<&str>) -> Result<()> {
-    let Some(source) = source else { bail!("укажи код билда или файл с кодом") };
+    let Some(source) = source else { bail!("give a build code or a file with one") };
     let code = read_code(source)?;
     let engine = Engine::start(&paths::pob_root()?, &paths::user_dir())?;
     engine.load_code(&code)?;
     let s = engine.summary()?;
-    println!("{} | {} {} | уровень {} | умение: {}", s.name, s.class, s.ascendancy, s.level, s.main_skill);
+    println!("{} | {} {} | level {} | skill: {}", s.name, s.class, s.ascendancy, s.level, s.main_skill);
     for (k, v) in &s.stats {
         println!("{k}\t{v}");
     }

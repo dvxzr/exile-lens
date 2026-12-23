@@ -8,5 +8,5 @@ description = "Exile Lens: планировщик билдов Path of Exile 2, 
 [dependencies]
 exile-lens-engine = { path = "../engine" }
 anyhow = "1"
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "clipboard", "accesskit", "x11", "wayland"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "clipboard", "accesskit", "system_fonts", "x11", "wayland"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use exile_lens_engine::{build_icon_sheets, Engine, IconRef, IconSheet, NodePreview, Summary, Tree, TreeState};
+use exile_lens_engine::{build_icon_sheets, CodeError, Engine, IconRef, IconSheet, NodePreview, Summary, Tree, TreeState};
 
 pub enum Cmd {
     /// Билд-пример: чародейка 90 уровня с «Искрой».
@@ -35,7 +35,22 @@ pub enum Reply {
         id: u32,
         preview: NodePreview,
     },
-    Failed(String),
+    Failed(Failure),
+}
+
+/// Ошибка для показа. Если причина известна, у неё есть ключ перевода, иначе только описание.
+pub struct Failure {
+    pub key: Option<&'static str>,
+    pub detail: String,
+}
+
+fn failure(e: anyhow::Error) -> Failure {
+    let key = e.downcast_ref::<CodeError>().map(|c| match c {
+        CodeError::Empty => "err.code_empty",
+        CodeError::NotACode => "err.code_not",
+        CodeError::Damaged => "err.code_damaged",
+    });
+    Failure { key, detail: format!("{e:#}") }
 }
 
 pub struct Worker {
@@ -57,13 +72,13 @@ impl Worker {
                 };
                 let root = match pob_root {
                     Ok(r) => r,
-                    Err(e) => return send(Reply::Failed(format!("{e:#}"))),
+                    Err(e) => return send(Reply::Failed(failure(e))),
                 };
                 let engine = match Engine::start(&root, &user_dir) {
                     Ok(e) => e,
-                    Err(e) => return send(Reply::Failed(format!("{e:#}"))),
+                    Err(e) => return send(Reply::Failed(failure(e))),
                 };
-                let fail = |e: anyhow::Error| Reply::Failed(format!("{e:#}"));
+                let fail = |e: anyhow::Error| Reply::Failed(failure(e));
                 let build = |demo: Option<bool>| match engine.summary().and_then(|s| Ok((s, engine.tree_state()?))) {
                     Ok((summary, state)) => Reply::Build { summary, state, demo },
                     Err(e) => fail(e),
@@ -118,7 +133,7 @@ impl Worker {
                     }
                 }
             })
-            .expect("поток движка запускается");
+            .expect("the engine thread starts");
         Worker { tx, rx }
     }
 
