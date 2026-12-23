@@ -38,7 +38,8 @@ An open-source alternative to Path of Building: faster and easier to read.
   draws the ring it reaches.
 - Skills: every gem group with its gems. Each support gem shows what it gives the skill; every
   support gem that fits the skill is tried on and listed from the most damage down, and one
-  button adds it. Gem levels can be changed, skills added and removed, any skill made the main one.
+  button adds it. Gem level and quality can be changed, a gem switched off without removing it,
+  skills added and removed, any skill made the main one.
 - Damage breakdown: the chain from the skill's base damage to damage per second, with the
   multiplier at every step. Below it, the sources: which item or tree node gives how many percent.
 - Comparison: your build on the left, the other one on the right, the stats in the middle. Below,

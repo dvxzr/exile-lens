@@ -367,3 +367,7 @@ char.apply = ใช้
 undo.character = เลเวลหรือแอสเซนแดนซี
 import.short = โค้ด
 ov.suggest_plain = สิ่งที่จะเสริมบิลด์
+sk.quality = คุณภาพ
+sk.off = ปิดอยู่ ไม่นับ
+sk.turn_off = ปิดเจมโดยไม่ถอดออก
+sk.turn_on = เปิดเจมอีกครั้ง

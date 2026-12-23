@@ -367,3 +367,7 @@ char.apply = Застосувати
 undo.character = рівень або сходження
 import.short = Код
 ov.suggest_plain = Що посилить білд
+sk.quality = якість
+sk.off = вимкнено, не враховується
+sk.turn_off = Вимкнути камінь, не прибираючи його
+sk.turn_on = Увімкнути камінь

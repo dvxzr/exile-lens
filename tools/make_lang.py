@@ -371,6 +371,10 @@ T = {
 "undo.character": ["level or ascendancy", "рівень або сходження", "уровень или восхождение", "niveau ou ascendance", "Stufe oder Aufstieg", "nivel o ascendencia", "nível ou ascendência", "レベルまたはアセンダンシー", "레벨 또는 전직", "เลเวลหรือแอสเซนแดนซี", "等级或升华", "等級或昇華"],
 "import.short": ["Code", "Код", "Код", "Code", "Code", "Código", "Código", "コード", "코드", "โค้ด", "代码", "代碼"],
 "ov.suggest_plain": ["What would strengthen the build", "Що посилить білд", "Что усилит билд", "Ce qui renforcerait le build", "Was den Build stärken würde", "Qué reforzaría el build", "O que fortaleceria o build", "ビルドを強化するもの", "빌드를 강화할 것", "สิ่งที่จะเสริมบิลด์", "什么能强化构筑", "什麼能強化構築"],
+"sk.quality": ["quality", "якість", "качество", "qualité", "Qualität", "calidad", "qualidade", "品質", "퀄리티", "คุณภาพ", "品质", "品質"],
+"sk.off": ["turned off, not counted", "вимкнено, не враховується", "выключен, в расчёт не идёт", "désactivée, non comptée", "ausgeschaltet, wird nicht gezählt", "apagada, no cuenta", "desligada, não conta", "オフ、計算に含めない", "꺼짐, 계산에서 제외", "ปิดอยู่ ไม่นับ", "已关闭，不计入", "已關閉，不計入"],
+"sk.turn_off": ["Turn the gem off without removing it", "Вимкнути камінь, не прибираючи його", "Выключить камень, не убирая его", "Désactiver la gemme sans la retirer", "Gemme ausschalten, ohne sie zu entfernen", "Apagar la gema sin quitarla", "Desligar a gema sem removê-la", "ジェムを外さずにオフにする", "젬을 빼지 않고 끄기", "ปิดเจมโดยไม่ถอดออก", "关闭宝石而不移除", "關閉寶石而不移除"],
+"sk.turn_on": ["Turn the gem back on", "Увімкнути камінь", "Включить камень", "Réactiver la gemme", "Gemme wieder einschalten", "Encender la gema", "Ligar a gema", "ジェムをオンに戻す", "젬 다시 켜기", "เปิดเจมอีกครั้ง", "重新启用宝石", "重新啟用寶石"],
 }
 out = os.path.join(os.path.dirname(__file__), "..", "crates", "app", "assets", "lang")
 for i, code in enumerate(L):

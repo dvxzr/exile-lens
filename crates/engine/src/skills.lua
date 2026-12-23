@@ -184,6 +184,25 @@ function lens.set_gem_level(index, slot, level)
 	return changed(group)
 end
 
+function lens.set_gem_quality(index, slot, quality)
+	local group = groups()[index]
+	local gem = group and not group.source and group.gemList[slot]
+	if not gem then return false end
+	quality = math.max(0, math.min(20, math.floor(quality)))
+	if (gem.quality or 0) == quality then return false end
+	gem.quality = quality
+	return changed(group)
+end
+
+-- Выключенный камень остаётся в группе, но в расчёте не участвует.
+function lens.set_gem_enabled(index, slot, enabled)
+	local group = groups()[index]
+	local gem = group and not group.source and group.gemList[slot]
+	if not gem or (gem.enabled ~= false) == enabled then return false end
+	gem.enabled = enabled
+	return changed(group)
+end
+
 -- Новая группа с одним активным умением. Возвращает её номер или 0.
 function lens.add_skill(name)
 	local gemData = gem_by_name(name)

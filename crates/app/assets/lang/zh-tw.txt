@@ -367,3 +367,7 @@ char.apply = 套用
 undo.character = 等級或昇華
 import.short = 代碼
 ov.suggest_plain = 什麼能強化構築
+sk.quality = 品質
+sk.off = 已關閉，不計入
+sk.turn_off = 關閉寶石而不移除
+sk.turn_on = 重新啟用寶石

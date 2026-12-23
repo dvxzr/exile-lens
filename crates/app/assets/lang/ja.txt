@@ -367,3 +367,7 @@ char.apply = 適用
 undo.character = レベルまたはアセンダンシー
 import.short = コード
 ov.suggest_plain = ビルドを強化するもの
+sk.quality = 品質
+sk.off = オフ、計算に含めない
+sk.turn_off = ジェムを外さずにオフにする
+sk.turn_on = ジェムをオンに戻す

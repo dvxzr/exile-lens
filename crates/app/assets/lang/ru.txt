@@ -367,3 +367,7 @@ char.apply = Применить
 undo.character = уровень или восхождение
 import.short = Код
 ov.suggest_plain = Что усилит билд
+sk.quality = качество
+sk.off = выключен, в расчёт не идёт
+sk.turn_off = Выключить камень, не убирая его
+sk.turn_on = Включить камень

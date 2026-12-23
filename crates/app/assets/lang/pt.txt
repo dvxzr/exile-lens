@@ -367,3 +367,7 @@ char.apply = Aplicar
 undo.character = nível ou ascendência
 import.short = Código
 ov.suggest_plain = O que fortaleceria o build
+sk.quality = qualidade
+sk.off = desligada, não conta
+sk.turn_off = Desligar a gema sem removê-la
+sk.turn_on = Ligar a gema

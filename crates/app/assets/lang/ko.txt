@@ -367,3 +367,7 @@ char.apply = 적용
 undo.character = 레벨 또는 전직
 import.short = 코드
 ov.suggest_plain = 빌드를 강화할 것
+sk.quality = 퀄리티
+sk.off = 꺼짐, 계산에서 제외
+sk.turn_off = 젬을 빼지 않고 끄기
+sk.turn_on = 젬 다시 켜기

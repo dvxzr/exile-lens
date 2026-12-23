@@ -367,3 +367,7 @@ char.apply = Anwenden
 undo.character = Stufe oder Aufstieg
 import.short = Code
 ov.suggest_plain = Was den Build stärken würde
+sk.quality = Qualität
+sk.off = ausgeschaltet, wird nicht gezählt
+sk.turn_off = Gemme ausschalten, ohne sie zu entfernen
+sk.turn_on = Gemme wieder einschalten

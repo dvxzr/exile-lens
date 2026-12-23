@@ -99,6 +99,16 @@ impl Engine {
         self.skill_change("set_gem_level", (group, slot, level))
     }
 
+    /// Качество камня от 0 до 20.
+    pub fn set_gem_quality(&self, group: u32, slot: u32, quality: u32) -> Result<bool> {
+        self.skill_change("set_gem_quality", (group, slot, quality))
+    }
+
+    /// Включает или выключает камень. Выключенный остаётся в группе, но не считается.
+    pub fn set_gem_enabled(&self, group: u32, slot: u32, enabled: bool) -> Result<bool> {
+        self.skill_change("set_gem_enabled", (group, slot, enabled))
+    }
+
     /// Добавляет группу с одним активным умением. Возвращает её номер.
     pub fn add_skill(&self, name: &str) -> Result<Option<u32>> {
         let index = lx(self.lens_fn("add_skill")?.call::<u32>(name))?;

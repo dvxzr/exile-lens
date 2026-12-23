@@ -23,6 +23,10 @@ pub struct Wish {
     pub remove_gem: Option<(u32, u32)>,
     /// Группа, место камня и новый уровень.
     pub level: Option<(u32, u32, u32)>,
+    /// Группа, место камня и новое качество.
+    pub quality: Option<(u32, u32, u32)>,
+    /// Группа, место камня и включён ли он.
+    pub enabled: Option<(u32, u32, bool)>,
     pub add_skill: Option<String>,
     pub remove_group: Option<u32>,
     pub main: Option<u32>,
@@ -260,7 +264,8 @@ fn supports(
         }
         for option in found.iter().take(SHOWN) {
             let (text, color) = gain_text(&option.changes, tr);
-            if gem_row(ui, tr, art, &option.name, None, &text, color, Some(tr.t("sk.add")), busy).0 {
+            let controls = Controls { button: Some(tr.t("sk.add")), ..Default::default() };
+            if gem_row(ui, tr, art, &option.name, &text, color, &controls, busy).clicked {
                 wish.add_support = Some((group.index, option.name.clone()));
             }
         }
@@ -359,62 +364,105 @@ fn gems(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, group: &SkillGroup, busy: boo
     ui.label(RichText::new(tr.t("sk.gems")).size(17.0).variation("wght", 500.0));
     ui.add_space(2.0);
     for gem in &group.gems {
-        let (text, color) = if gem.support { gain_text(&gem.changes, tr) } else { (tr.t("sk.active").to_owned(), DIM) };
-        let button = gem.support.then(|| tr.t("sk.remove"));
-        let (clicked, level) = gem_row(ui, tr, art, &gem.name, Some((gem.level, gem.max_level)), &text, color, button, busy);
-        if clicked {
+        let (text, color) = if !gem.enabled {
+            (tr.t("sk.off").to_owned(), DIM)
+        } else if gem.support {
+            gain_text(&gem.changes, tr)
+        } else {
+            (tr.t("sk.active").to_owned(), DIM)
+        };
+        let controls = Controls {
+            level: Some((gem.level, gem.max_level)),
+            // У камней поддержки качества нет.
+            quality: (!gem.support).then_some(gem.quality),
+            enabled: Some(gem.enabled),
+            button: gem.support.then(|| tr.t("sk.remove")),
+        };
+        let asked = gem_row(ui, tr, art, &gem.name, &text, color, &controls, busy);
+        if asked.clicked {
             wish.remove_gem = Some((group.index, gem.slot));
         }
-        if let Some(level) = level {
+        if let Some(level) = asked.level {
             wish.level = Some((group.index, gem.slot, level));
+        }
+        if let Some(quality) = asked.quality {
+            wish.quality = Some((group.index, gem.slot, quality));
+        }
+        if let Some(enabled) = asked.enabled {
+            wish.enabled = Some((group.index, gem.slot, enabled));
         }
     }
 }
 
-/// Строка камня: картинка, название, вклад, уровень и кнопка. Возвращает нажатие кнопки и новый уровень.
-#[allow(clippy::too_many_arguments)]
-fn gem_row(
-    ui: &mut egui::Ui,
-    tr: &Tr,
-    art: &mut Art,
-    name: &str,
+/// Что можно менять в строке камня.
+#[derive(Default)]
+struct Controls<'a> {
+    /// Уровень и его предел.
     level: Option<(u32, u32)>,
-    text: &str,
-    color: Color32,
-    button: Option<&str>,
-    busy: bool,
-) -> (bool, Option<u32>) {
-    let mut clicked = false;
-    let mut new_level = None;
+    quality: Option<u32>,
+    enabled: Option<bool>,
+    button: Option<&'a str>,
+}
+
+/// О чём попросили в строке камня.
+#[derive(Default)]
+struct Asked {
+    clicked: bool,
+    level: Option<u32>,
+    quality: Option<u32>,
+    enabled: Option<bool>,
+}
+
+/// Число с кнопками меньше и больше. Возвращает новое значение.
+fn stepper(ui: &mut egui::Ui, label: &str, value: u32, min: u32, max: u32, step: u32, busy: bool) -> Option<u32> {
+    let mut new = None;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    if ui.add_enabled(!busy && value < max, egui::Button::new("+").min_size(Vec2::splat(26.0))).clicked() {
+        new = Some((value + step).min(max));
+    }
+    ui.add_sized([26.0, 20.0], egui::Label::new(RichText::new(value.to_string()).color(INK)).selectable(false));
+    if ui.add_enabled(!busy && value > min, egui::Button::new("−").min_size(Vec2::splat(26.0))).clicked() {
+        new = Some(value.saturating_sub(step).max(min));
+    }
+    ui.label(RichText::new(label).size(12.5).color(DIM));
+    ui.add_space(10.0);
+    new
+}
+
+/// Строка камня: картинка, название, вклад и то, что в камне можно менять.
+#[allow(clippy::too_many_arguments)]
+fn gem_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, name: &str, text: &str, color: Color32, controls: &Controls, busy: bool) -> Asked {
+    let mut asked = Asked::default();
+    let on = controls.enabled.unwrap_or(true);
     ui.add_space(5.0);
     ui.horizontal(|ui| {
+        if let Some(mut enabled) = controls.enabled {
+            let hint = tr.t(if enabled { "sk.turn_off" } else { "sk.turn_on" });
+            if ui.add_enabled(!busy, egui::Checkbox::without_text(&mut enabled)).on_hover_text(hint).changed() {
+                asked.enabled = Some(enabled);
+            }
+        }
         art.gem(ui, name, 32.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            match button {
-                Some(label) => clicked = ui.add_enabled(!busy, egui::Button::new(label)).clicked(),
+            match controls.button {
+                Some(label) => asked.clicked = ui.add_enabled(!busy, egui::Button::new(label)).clicked(),
                 // Место под кнопку остаётся, чтобы уровни стояли в один столбец.
                 None => {
                     ui.add_space(86.0);
                 }
             }
             // У камня с одним уровнем менять нечего.
-            if let Some((level, max)) = level.filter(|l| l.1 > 1) {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if ui.add_enabled(!busy && level < max, egui::Button::new("+").min_size(Vec2::splat(26.0))).clicked() {
-                    new_level = Some(level + 1);
-                }
-                ui.add_sized([30.0, 20.0], egui::Label::new(RichText::new(level.to_string()).color(INK)).selectable(false))
-                    .on_hover_text(tr.f("sk.level", &[("n", &level.to_string()), ("max", &max.to_string())]));
-                if ui.add_enabled(!busy && level > 1, egui::Button::new("−").min_size(Vec2::splat(26.0))).clicked() {
-                    new_level = Some(level - 1);
-                }
-                ui.label(RichText::new(tr.t("sk.level_short")).size(12.5).color(DIM));
-                ui.add_space(10.0);
+            if let Some((level, max)) = controls.level.filter(|l| l.1 > 1) {
+                asked.level = stepper(ui, tr.t("sk.level_short"), level, 1, max, 1, busy);
+            }
+            if let Some(quality) = controls.quality {
+                asked.quality = stepper(ui, tr.t("sk.quality"), quality, 0, 20, 5, busy);
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.add_space(2.0);
-                ui.add(egui::Label::new(RichText::new(tr.name(name)).color(INK).variation("wght", 500.0)).truncate());
+                let title = RichText::new(tr.name(name)).color(if on { INK } else { DIM }).variation("wght", 500.0);
+                ui.add(egui::Label::new(title).truncate());
                 ui.add(egui::Label::new(RichText::new(text).size(13.0).color(color)).truncate());
             });
         });
@@ -422,5 +470,5 @@ fn gem_row(
     ui.add_space(5.0);
     let line = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover()).0;
     ui.painter().rect_filled(line, 0.0, LINE);
-    (clicked, new_level)
+    asked
 }

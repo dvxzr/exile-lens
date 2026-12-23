@@ -367,3 +367,7 @@ char.apply = 应用
 undo.character = 等级或升华
 import.short = 代码
 ov.suggest_plain = 什么能强化构筑
+sk.quality = 品质
+sk.off = 已关闭，不计入
+sk.turn_off = 关闭宝石而不移除
+sk.turn_on = 重新启用宝石

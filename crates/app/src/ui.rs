@@ -1432,6 +1432,8 @@ impl App {
                 .map(|(group, name)| Cmd::AddSupport(group, name))
                 .or(wish.remove_gem.map(|(group, slot)| Cmd::RemoveGem(group, slot)))
                 .or(wish.level.map(|(group, slot, level)| Cmd::GemLevel(group, slot, level)))
+                .or(wish.quality.map(|(group, slot, quality)| Cmd::GemQuality(group, slot, quality)))
+                .or(wish.enabled.map(|(group, slot, enabled)| Cmd::GemEnabled(group, slot, enabled)))
                 .or(wish.add_skill.map(Cmd::AddSkill))
                 .or(wish.remove_group.map(Cmd::RemoveGroup))
                 .or(wish.main.map(Cmd::MainSkill));

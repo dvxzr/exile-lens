@@ -49,6 +49,10 @@ pub enum Cmd {
     RemoveGem(u32, u32),
     /// Уровень камня: группа, место и уровень.
     GemLevel(u32, u32, u32),
+    /// Качество камня: группа, место и качество.
+    GemQuality(u32, u32, u32),
+    /// Включить или выключить камень: группа, место и состояние.
+    GemEnabled(u32, u32, bool),
     AddSkill(String),
     RemoveGroup(u32),
     /// Код текущего билда, чтобы поделиться им.
@@ -237,9 +241,13 @@ impl Worker {
                         Cmd::Toggle(_) => Some("node"),
                         Cmd::SetNotes(_) => Some("notes"),
                         Cmd::SetCharacter(..) => Some("character"),
-                        Cmd::AddSupport(..) | Cmd::RemoveGem(..) | Cmd::GemLevel(..) | Cmd::AddSkill(_) | Cmd::RemoveGroup(_) => {
-                            Some("gems")
-                        }
+                        Cmd::AddSupport(..)
+                        | Cmd::RemoveGem(..)
+                        | Cmd::GemLevel(..)
+                        | Cmd::GemQuality(..)
+                        | Cmd::GemEnabled(..)
+                        | Cmd::AddSkill(_)
+                        | Cmd::RemoveGroup(_) => Some("gems"),
                         Cmd::SetAttr(..) | Cmd::SetAttrAll(_) => Some("attr"),
                         Cmd::Equip(..) => Some("item"),
                         Cmd::Take(_) => Some("take"),
@@ -350,6 +358,14 @@ impl Worker {
                             Err(e) => fail(e),
                         }),
                         Cmd::GemLevel(group, slot, level) => send(match engine.set_gem_level(group, slot, level) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::GemQuality(group, slot, quality) => send(match engine.set_gem_quality(group, slot, quality) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::GemEnabled(group, slot, enabled) => send(match engine.set_gem_enabled(group, slot, enabled) {
                             Ok(_) => build(None),
                             Err(e) => fail(e),
                         }),

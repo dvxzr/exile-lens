@@ -341,6 +341,25 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(top.level, top.max_level);
     assert!(engine.set_gem_level(1, 1, 20).unwrap());
     assert!((dps(&engine) - start_dps).abs() < 1e-6);
+    // Выключенный камень поддержки не считается: урон такой, как обещал его вклад. Включили, урон вернулся.
+    let slot = engine.skills(None).unwrap().groups[0].gems.iter().find(|g| g.name == "Controlled Destruction").unwrap().slot;
+    assert!(engine.set_gem_enabled(1, slot, false).unwrap());
+    assert!(!engine.set_gem_enabled(1, slot, false).unwrap());
+    assert!((dps(&engine) - promised.before).abs() < 1e-6);
+    let off = engine.skills(Some(1)).unwrap().groups[0].gems.iter().find(|g| g.slot == slot).unwrap().clone();
+    assert!(!off.enabled && off.changes.is_empty());
+    assert!(engine.set_gem_enabled(1, slot, true).unwrap());
+    assert!((dps(&engine) - start_dps).abs() < 1e-6);
+    // Качество камня записывается, переживает код билда и не выходит за 20.
+    assert!(engine.set_gem_quality(1, 1, 99).unwrap());
+    assert_eq!(engine.skills(None).unwrap().groups[0].gems[0].quality, 20);
+    let with_quality = dps(&engine);
+    let code = engine.export_code().unwrap();
+    engine.load_code(&code).unwrap();
+    assert_eq!(engine.skills(None).unwrap().groups[0].gems[0].quality, 20);
+    assert!((dps(&engine) - with_quality).abs() < 1e-6);
+    println!("качество 20 у Искры: урон {start_dps:.0} -> {with_quality:.0}");
+    engine.load_demo().unwrap();
     // Новое умение встаёт отдельной группой. Подбор для неё считается, не трогая основное умение.
     let names = engine.active_skills().unwrap();
     assert!(names.len() > 100 && names.contains(&"Fireball".to_owned()) && !names.contains(&"Pierce I".to_owned()));
