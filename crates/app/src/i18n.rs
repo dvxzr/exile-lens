@@ -103,10 +103,11 @@ impl Lang {
         })
     }
 
-    /// Разделители разрядов и дробной части, принятые в языке.
+    /// Разделители разрядов и дробной части, принятые в языке. Разряды делит узкий неразрывный пробел:
+    /// обычный пробел между цифрами одной ширины выглядит дырой.
     fn separators(self) -> (&'static str, &'static str) {
         match self {
-            Lang::Uk | Lang::Ru | Lang::Fr => ("\u{a0}", ","),
+            Lang::Uk | Lang::Ru | Lang::Fr => ("\u{202f}", ","),
             Lang::De | Lang::Es | Lang::Pt => (".", ","),
             _ => (",", "."),
         }
@@ -265,7 +266,7 @@ mod tests {
     fn numbers_follow_the_language() {
         assert_eq!(Tr::new(Lang::En).num(5319.4, 0), "5,319");
         assert_eq!(Tr::new(Lang::En).num(14.94, 1), "14.9");
-        assert_eq!(Tr::new(Lang::Ru).num(1234567.0, 0), "1\u{a0}234\u{a0}567");
+        assert_eq!(Tr::new(Lang::Ru).num(1234567.0, 0), "1\u{202f}234\u{202f}567");
         assert_eq!(Tr::new(Lang::Uk).num(14.94, 1), "14,9");
         assert_eq!(Tr::new(Lang::De).num(5319.46, 1), "5.319,5");
         assert_eq!(Tr::new(Lang::Ru).num(-12.0, 0), "−12");

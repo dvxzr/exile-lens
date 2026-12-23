@@ -288,11 +288,11 @@ fn gear_tile(col: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, wish: 
                     let name = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
                     ui.add(egui::Label::new(name).truncate());
                     let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
-                    ui.add(egui::Label::new(RichText::new(gain).size(12.5).color(UP)).truncate());
+                    ui.add(egui::Label::new(RichText::new(gain).size(13.0).color(UP)).truncate());
                 }
                 None => {
                     ui.label(RichText::new(tr.t(slot_key(&slot.slot))).color(DIM));
-                    ui.label(RichText::new(tr.t("items.empty")).size(12.5).color(DIM));
+                    ui.label(RichText::new(tr.t("items.empty")).size(13.0).color(DIM));
                 }
             }
         });
@@ -315,11 +315,11 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, w
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(10.0);
             for (key, w) in header.iter().zip(WIDTHS) {
-                ui.add_sized([w, 16.0], egui::Label::new(RichText::new(tr.t(key)).size(12.5).color(DIM)).halign(egui::Align::RIGHT));
+                ui.add_sized([w, 16.0], egui::Label::new(RichText::new(tr.t(key)).size(13.0).color(DIM)).halign(egui::Align::RIGHT));
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.add_space(50.0);
-                ui.label(RichText::new(tr.t("ov.skills")).size(12.5).color(DIM));
+                ui.label(RichText::new(tr.t("ov.skills")).size(13.0).color(DIM));
             });
         });
     });
@@ -345,7 +345,7 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, w
                                 ui.add(egui::Label::new(name).truncate());
                                 if !s.supports.is_empty() {
                                     let list = s.supports.iter().map(|g| tr.name(g)).collect::<Vec<_>>().join(", ");
-                                    ui.add(egui::Label::new(RichText::new(list).size(12.5).color(DIM)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(list).size(13.0).color(DIM)).truncate());
                                 }
                             });
                         });

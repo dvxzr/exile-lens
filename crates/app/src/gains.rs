@@ -65,8 +65,8 @@ mod tests {
         assert_eq!(ru[2], ("+10 интеллекта".to_string(), true));
         assert_eq!(ru.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
         let full = totals(&[c("CombinedDPS", 1735.2, 4143.3), c("Speed", 1.94, 2.23), c("FireResist", 60.0, 75.0)], &Tr::new(Lang::Ru));
-        // Разряды разделены неразрывным пробелом.
-        assert_eq!(full[0].2, "1\u{a0}735 → 4\u{a0}143");
+        // Разряды разделены узким неразрывным пробелом.
+        assert_eq!(full[0].2, "1\u{202f}735 → 4\u{202f}143");
         assert_eq!(full[1].2, "1,94 → 2,23");
         assert_eq!(full[2].2, "60% → 75%");
         let en = changes(&list, &Tr::new(Lang::En));

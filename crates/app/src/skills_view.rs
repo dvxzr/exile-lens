@@ -146,7 +146,7 @@ impl SkillsView {
                                 sub = format!("{} · {sub}", tr.t("sk.main"));
                             }
                             ui.add(
-                                egui::Label::new(RichText::new(sub).size(12.5).color(if group.main { UP } else { DIM }))
+                                egui::Label::new(RichText::new(sub).size(13.0).color(if group.main { UP } else { DIM }))
                                     .truncate()
                                     .selectable(false),
                             );
@@ -424,7 +424,7 @@ fn stepper(ui: &mut egui::Ui, label: &str, value: u32, min: u32, max: u32, step:
     if ui.add_enabled(!busy && value > min, egui::Button::new("−").min_size(Vec2::splat(26.0))).clicked() {
         new = Some(value.saturating_sub(step).max(min));
     }
-    ui.label(RichText::new(label).size(12.5).color(DIM));
+    ui.label(RichText::new(label).size(13.0).color(DIM));
     ui.add_space(10.0);
     new
 }

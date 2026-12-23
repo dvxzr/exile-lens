@@ -164,6 +164,8 @@ Checks: `cargo test --workspace`. The engine test loads the real Path of Buildin
 
 - Exile Lens code: MIT, see `LICENSE`.
 - Path of Building 2 is included as a git submodule, MIT license, by the Path of Building Community.
-- Fonts Golos Text and Geologica: SIL Open Font License, texts are in `crates/app/assets/fonts`.
+- Fonts Inter and Geologica: SIL Open Font License, texts are in `crates/app/assets/fonts`. The
+  files are modified by `tools/make_fonts.py` (tabular digits and a different default weight, a
+  smaller character set); the originals are in `tools/fonts`.
 - Game data and images belong to Grinding Gear Games. This project is not affiliated with
   Grinding Gear Games.

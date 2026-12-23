@@ -337,7 +337,7 @@ impl SearchView {
             });
             self.reveal = false;
             ui.add_space(8.0);
-            ui.label(RichText::new(tr.t("search.keys")).size(12.5).color(DIM));
+            ui.label(RichText::new(tr.t("search.keys")).size(13.0).color(DIM));
         });
         if modal.should_close() {
             self.open = false;

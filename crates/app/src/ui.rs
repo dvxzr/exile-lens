@@ -32,7 +32,7 @@ pub const FIELD: Color32 = Color32::from_rgb(0x14, 0x14, 0x15);
 pub const LINE: Color32 = Color32::from_rgb(0x24, 0x24, 0x26);
 pub const INK: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf1);
 pub const MID: Color32 = Color32::from_rgb(0xb3, 0xb3, 0xaf);
-pub const DIM: Color32 = Color32::from_rgb(0x8b, 0x8b, 0x87);
+pub const DIM: Color32 = Color32::from_rgb(0x96, 0x96, 0x92);
 pub const WARN: Color32 = Color32::from_rgb(0xea, 0xb6, 0x76);
 pub const UP: Color32 = Color32::from_rgb(0x86, 0xe0, 0xae);
 
@@ -133,11 +133,16 @@ pub fn display() -> FontFamily {
 
 fn setup(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert("golos".into(), Arc::new(FontData::from_static(include_bytes!("../assets/fonts/GolosText.ttf"))));
-    fonts.font_data.insert("geologica".into(), Arc::new(FontData::from_static(include_bytes!("../assets/fonts/Geologica.ttf"))));
-    fonts.families.insert(FontFamily::Proportional, vec!["golos".into()]);
-    fonts.families.insert(FontFamily::Monospace, vec!["golos".into()]);
-    fonts.families.insert(display(), vec!["geologica".into(), "golos".into()]);
+    // Разряды в числах делит узкий неразрывный пробел. По умолчанию он вдвое уже обычного,
+    // и цифры одной ширины сливаются: «4143». Делаем его почти с обычный пробел.
+    let tweak = egui::FontTweak { thin_space_width: 0.85, ..Default::default() };
+    let inter = FontData::from_static(include_bytes!("../assets/fonts/Inter.ttf")).tweak(tweak.clone());
+    let geologica = FontData::from_static(include_bytes!("../assets/fonts/Geologica.ttf")).tweak(tweak);
+    fonts.font_data.insert("inter".into(), Arc::new(inter));
+    fonts.font_data.insert("geologica".into(), Arc::new(geologica));
+    fonts.families.insert(FontFamily::Proportional, vec!["inter".into()]);
+    fonts.families.insert(FontFamily::Monospace, vec!["inter".into()]);
+    fonts.families.insert(display(), vec!["geologica".into(), "inter".into()]);
     ctx.set_fonts(fonts);
 
     let mut v = egui::Visuals::dark();
