@@ -36,6 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tools"
           cp "$(command -v mingw32-make)" "$RUNNER_TEMP/tools/make.exe"
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          # LuaJIT's makefile uses cmd syntax on Windows, so make must not pick up Git's sh.
+          echo "SHELL=cmd.exe" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
         env:
