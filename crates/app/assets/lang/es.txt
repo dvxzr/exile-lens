@@ -289,3 +289,6 @@ tree.attr_chosen = Elegido: {attr}
 tree.attr_will = Recibirá: {attr}
 tree.attr_hint = El clic derecho cambia el atributo
 undo.attr = atributo del nodo
+slot.jewel = Joya
+tree.socket_has = En el engarce: {name}
+tree.socket_empty = El engarce está vacío. Coloca una joya en la pestaña Objetos.

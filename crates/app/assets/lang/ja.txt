@@ -289,3 +289,6 @@ tree.attr_chosen = 選択中: {attr}
 tree.attr_will = 取得時: {attr}
 tree.attr_hint = 右クリックで能力値を変更
 undo.attr = ノードの能力値
+slot.jewel = ジュエル
+tree.socket_has = ソケット内: {name}
+tree.socket_empty = ソケットは空です。アイテムタブでジュエルを入れます。

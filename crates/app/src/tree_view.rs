@@ -15,6 +15,7 @@ const TAKEN: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xcf);
 const NODE_FILL: Color32 = Color32::from_rgb(0x17, 0x17, 0x1a);
 const NODE_RING: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x52);
 const COMMON: Color32 = Color32::from_rgb(0x6d, 0x6d, 0x6a);
+const JEWEL: Color32 = Color32::from_rgb(0x8f, 0xd6, 0xe6);
 const TIP: Color32 = Color32::from_rgb(0x16, 0x16, 0x18);
 const TIP_LINE: Color32 = Color32::from_rgb(0x34, 0x34, 0x38);
 
@@ -88,6 +89,8 @@ pub struct TreeView {
     /// Выбор у взятых узлов характеристик: 1 сила, 2 ловкость, 3 интеллект.
     attrs: HashMap<u32, u8>,
     attr_default: u8,
+    /// Взятые гнёзда самоцветов и название самоцвета в каждом, пустое у свободного.
+    sockets: HashMap<u32, String>,
     /// Открытое окно вариантов узла характеристики.
     menu: Option<AttrOptions>,
     /// Для какого языка собран текст поиска.
@@ -165,6 +168,7 @@ impl TreeView {
             focus: None,
             attrs: state.attrs.iter().copied().collect(),
             attr_default: state.attr_default,
+            sockets: state.sockets.iter().cloned().collect(),
             menu: None,
             text_lang: None,
             overlay: None,
@@ -179,6 +183,7 @@ impl TreeView {
         self.ascendancy = state.ascendancy.clone();
         self.attrs = state.attrs.iter().copied().collect();
         self.attr_default = state.attr_default;
+        self.sockets = state.sockets.iter().cloned().collect();
         self.menu = None;
         // После изменения дерева старый расчёт прибавки уже неверен.
         self.preview = None;
@@ -505,6 +510,11 @@ impl TreeView {
                     }
                 }
             }
+            // Гнездо с самоцветом помечено точкой в середине.
+            if self.sockets.get(&n.id).is_some_and(|name| !name.is_empty()) && self.overlay.is_none() {
+                painter.circle_filled(p, (r * 0.42).max(2.5) + 1.5, NODE_FILL);
+                painter.circle_filled(p, (r * 0.42).max(2.5), JEWEL);
+            }
             // Взятый узел характеристики помечен цветом выбора: видно, куда ушли очки.
             if let Some(color) = self.attrs.get(&n.id).and_then(|a| attr_color(*a)).filter(|_| self.overlay.is_none()) {
                 if r >= 6.0 {
@@ -676,6 +686,15 @@ impl TreeView {
                                     ui.label(RichText::new(tr.stat(line)).color(MID));
                                 }
                             }
+                        }
+                        match self.sockets.get(&n.id) {
+                            Some(name) if !name.is_empty() => {
+                                ui.label(RichText::new(tr.f("tree.socket_has", &[("name", tr.name(name))])).color(JEWEL));
+                            }
+                            Some(_) => {
+                                ui.label(RichText::new(tr.t("tree.socket_empty")).color(DIM));
+                            }
+                            None => {}
                         }
                         if n.attribute {
                             // У взятого узла показываем выбор, у свободного то, что он получит.

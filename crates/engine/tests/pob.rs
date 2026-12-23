@@ -189,6 +189,63 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.summary().unwrap(), mine_before, "после просмотра свой билд тот же");
     engine.load_demo().unwrap();
 
+    // Самоцветы: взятое гнездо дерева это слот, самоцвет в нём считается как любая вещь.
+    const SOCKET: &str = "Jewel 28544";
+    let dps = |e: &Engine| e.summary().unwrap().stat("CombinedDPS");
+    let slots = engine.slots().unwrap();
+    let jewel = slots.iter().find(|s| s.slot == SOCKET).expect("гнездо примера есть среди слотов");
+    assert_eq!(jewel.socket, Some(28544));
+    assert_eq!(slots.iter().filter(|s| s.socket.is_some()).count(), 1);
+    let worn = jewel.item.as_ref().unwrap();
+    assert!(worn.name == "Storm Shard" && worn.base == "Sapphire" && worn.kind == "Jewel");
+    let gain = worn.changes.iter().find(|c| c.key == "CombinedDPS").expect("самоцвет даёт урон");
+    assert!(gain.after > gain.before && (gain.after - dps(&engine)).abs() < 1e-6);
+    assert!(engine.tree_state().unwrap().sockets.contains(&(28544, "Storm Shard".to_owned())));
+    let card = engine.item_detail(SOCKET).unwrap();
+    // У «Искры» нет шанса крита, поэтому третья строка самоцвета ей ничего не даёт.
+    assert!(card.lines.len() == 3 && card.lines.iter().take(2).all(|l| !l.changes.is_empty()), "{:?}", card.lines);
+    // Без гнезда самоцвет не работает, но остаётся в нём и возвращается вместе с гнездом.
+    let with_jewel = dps(&engine);
+    assert!(engine.toggle_node(28544).unwrap());
+    assert!(engine.slots().unwrap().iter().all(|s| s.socket.is_none()));
+    assert!((dps(&engine) - gain.before).abs() < 1e-6, "без гнезда урон как без самоцвета");
+    assert!(engine.toggle_node(28544).unwrap());
+    assert!((dps(&engine) - with_jewel).abs() < 1e-6);
+    // Другой самоцвет: примерка обещает, надевание даёт обещанное. Кольцо в гнездо не идёт.
+    let other_jewel = "Rarity: RARE\nTest Spark\nSapphire\nImplicits: 0\n30% increased Lightning Damage\n+40 to maximum Life";
+    let trial = engine.try_item(SOCKET, other_jewel).unwrap();
+    let promised = trial.changes.iter().find(|c| c.key == "CombinedDPS").unwrap().after;
+    assert!(engine.equip_item(SOCKET, other_jewel).unwrap());
+    assert!((dps(&engine) - promised).abs() < 1e-6);
+    assert!(!engine.equip_item(SOCKET, "Rarity: RARE\nWrong Band\nSapphire Ring\nImplicits: 0\n+10 to maximum Life").unwrap());
+    // Сборка самоцвета: базы есть, заполнение по урону находит свойства.
+    let bases = engine.craft_bases(SOCKET).unwrap();
+    assert!(
+        bases.iter().any(|b| b.name == "Sapphire") && bases.iter().all(|b| b.kind == "Jewel"),
+        "{:?}",
+        bases.iter().map(|b| &b.name).collect::<Vec<_>>()
+    );
+    let picks = engine.craft_best(SOCKET, "Sapphire").unwrap();
+    assert!(!picks.is_empty(), "заполнение по урону нашло свойства самоцвета");
+    let crafted = engine.craft(SOCKET, "Sapphire", &picks).unwrap();
+    assert!(engine.equip_item(SOCKET, &crafted.raw).unwrap());
+    assert!(dps(&engine) > gain.before);
+    // Сравнение: у другого билда гнездо и самоцвет, у своего гнезда нет. Путь переносит и то и другое.
+    assert!(engine.equip_item(SOCKET, other_jewel).unwrap());
+    let other_code = engine.export_code().unwrap();
+    let other_dps = dps(&engine);
+    engine.load_demo().unwrap();
+    assert!(engine.toggle_node(28544).unwrap());
+    let cmp = engine.compare(&other_code).unwrap();
+    let parts: Vec<&str> = cmp.steps.iter().map(|s| s.part.as_str()).collect();
+    assert_eq!(parts, vec!["tree", SOCKET], "самоцвет ждёт, пока перенесётся дерево с гнездом");
+    assert!((cmp.steps.last().unwrap().dps / other_dps - 1.0).abs() < 1e-6 && cmp.residual.is_empty(), "{:?}", cmp.residual);
+    assert_eq!(cmp.other.item(SOCKET).unwrap().name, "Test Spark");
+    assert!(engine.take_part("tree").unwrap() && engine.take_part(SOCKET).unwrap());
+    assert!((dps(&engine) / other_dps - 1.0).abs() < 1e-6);
+    assert_eq!(engine.slots().unwrap().iter().find(|s| s.slot == SOCKET).unwrap().item.as_ref().unwrap().name, "Test Spark");
+    engine.load_demo().unwrap();
+
     // Характеристики узлов: пример берёт интеллект, вариант узла меняется, новые узлы получают выбранную.
     let state = engine.tree_state().unwrap();
     assert!(state.attrs.len() > 5 && state.attrs.iter().all(|a| a.1 == 3), "{:?}", state.attrs);
@@ -293,9 +350,9 @@ fn spark_build_survives_export_and_import() {
     assert!((inc_sum - dmg.inc).abs() < 1e-6, "источники увеличений дают в сумме {inc_sum}, а в расчёте {}", dmg.inc);
     assert!(dmg.sources.inc.iter().any(|s| s.kind == "item" && s.label == "Storm Song"));
 
-    // Вещи: в примере надеты все десять слотов, вклад вещи и её строк сходится с расчётом.
+    // Вещи: в примере надеты все десять слотов и самоцвет, вклад вещи и её строк сходится с расчётом.
     let slots = engine.slots().unwrap();
-    assert_eq!(slots.len(), 10);
+    assert_eq!(slots.len(), 11);
     assert!(
         slots.iter().all(|s| s.item.is_some()),
         "пустые слоты: {:?}",

@@ -24,6 +24,9 @@ pub struct ItemBrief {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SlotInfo {
     pub slot: String,
+    /// Номер гнезда в дереве, если это слот самоцвета.
+    #[serde(default)]
+    pub socket: Option<u32>,
     pub item: Option<ItemBrief>,
 }
 

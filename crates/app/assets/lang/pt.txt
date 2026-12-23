@@ -289,3 +289,6 @@ tree.attr_chosen = Escolhido: {attr}
 tree.attr_will = Receberá: {attr}
 tree.attr_hint = O clique direito muda o atributo
 undo.attr = atributo do nó
+slot.jewel = Joia
+tree.socket_has = No engaste: {name}
+tree.socket_empty = O engaste está vazio. Coloque uma joia na aba Itens.

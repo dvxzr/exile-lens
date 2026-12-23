@@ -289,3 +289,6 @@ tree.attr_chosen = Gewählt: {attr}
 tree.attr_will = Erhält: {attr}
 tree.attr_hint = Rechtsklick ändert das Attribut
 undo.attr = Knotenattribut
+slot.jewel = Juwel
+tree.socket_has = Im Sockel: {name}
+tree.socket_empty = Der Sockel ist leer. Setze im Reiter Gegenstände ein Juwel ein.

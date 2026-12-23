@@ -394,11 +394,18 @@ fn icons(
     open: Option<&str>,
     color: Color32,
 ) -> Option<String> {
-    const SLOTS: [&str; 10] = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
+    let mut slots: Vec<&str> =
+        vec!["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
+    // Самоцветы этого билда и гнёзда, в которых билды расходятся.
+    let mut jewels: Vec<&str> =
+        b.items.iter().map(|i| i.slot.as_str()).chain(differing.iter().copied()).filter(|s| s.starts_with("Jewel ")).collect();
+    jewels.sort_unstable();
+    jewels.dedup();
+    slots.extend(jewels);
     let mut clicked = None;
     ui.add_space(8.0);
     let cell = ((ui.available_width() - 4.0 * 6.0) / 5.0).floor();
-    for row in SLOTS.chunks(5) {
+    for row in slots.chunks(5) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for slot in row {

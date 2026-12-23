@@ -24,10 +24,7 @@ end
 
 local function dps(out) return math.max(out.CombinedDPS or 0, out.TotalDPS or 0) end
 
-local function equipped(slotName)
-	local slot = build.itemsTab.slots[slotName]
-	return slot and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId] or nil
-end
+local equipped = lens.equipped
 
 local function itemInfo(slotName, item)
 	local base = (item.baseName or ""):gsub(" %(.+%)", "")
@@ -71,7 +68,7 @@ local function snapshot()
 	local art = (spec.tree.ddsCoords or {})["ascendancy-background_1500_1500_BC7.dds.zst"] or {}
 	s.art_index = (s.ascendancy ~= "" and art["Classes" .. s.ascendancy]) or art["Classes" .. s.class]
 	s.tree_version = spec.tree.treeVersion
-	for _, slotName in ipairs(SLOTS) do
+	for _, slotName in ipairs(lens.gear_slots()) do
 		local item = equipped(slotName)
 		if item and item.base then
 			s.items[#s.items + 1] = itemInfo(slotName, item)
@@ -105,6 +102,12 @@ local function applySection(part, from)
 	saver:Load(from.sections[part], "")
 	if saver.PostLoad then saver:PostLoad() end
 	if part == "tree" then
+		-- Раздел дерева помнит самоцветы по номерам вещей другого билда. В своём билде под этими
+		-- номерами лежат другие вещи, поэтому гнёздам возвращаются свои самоцветы.
+		for nodeId, slot in pairs(build.itemsTab.sockets) do
+			build.spec.jewels[nodeId] = slot.selItemId
+		end
+		build.spec:BuildClusterJewelGraphs()
 		build.characterLevel = from.level
 		build.characterLevelAutoMode = false
 	elseif part == "skills" then
@@ -145,6 +148,20 @@ local function differing(mine, other)
 	for _, slotName in ipairs(SLOTS) do
 		if mine.raws[slotName] ~= other.raws[slotName] then parts[#parts + 1] = slotName end
 	end
+	-- Самоцветы: гнездо считается, если у другого билда оно взято. Свой самоцвет в гнезде,
+	-- которого у другого нет, перестанет работать сам, когда перенесётся дерево.
+	local sockets, seen = {}, {}
+	for _, side in ipairs({ mine, other }) do
+		for slotName in pairs(side.raws) do
+			local id = lens.socket_of(slotName)
+			if id and not seen[id] and other.alloc[id] and mine.raws[slotName] ~= other.raws[slotName] then
+				seen[id] = true
+				sockets[#sockets + 1] = id
+			end
+		end
+	end
+	table.sort(sockets)
+	for _, id in ipairs(sockets) do parts[#parts + 1] = "Jewel " .. id end
 	if mine.class ~= other.class or mine.ascendancy ~= other.ascendancy or mine.level ~= other.level or not sameSet(mine.alloc, other.alloc) then
 		parts[#parts + 1] = "tree"
 	end
@@ -192,8 +209,16 @@ function lens.compare(otherXml)
 	local pathOk, pathErr = pcall(function()
 		while #todo > 0 do
 			local best
+			-- Самоцвет ничего не даёт, пока его гнездо не взято: такой шаг ждёт, пока есть другие.
+			local open = false
+			for _, part in ipairs(todo) do
+				local socket = lens.socket_of(part)
+				if not socket or build.spec.allocNodes[socket] then open = true end
+			end
 			for index, part in ipairs(todo) do
 				local out
+				local socket = lens.socket_of(part)
+				local waits = open and socket and not build.spec.allocNodes[socket]
 				if SECTIONS[part] then
 					local keep = { sections = { [part] = saveSection(SECTIONS[part]) }, level = build.characterLevel, main = build.mainSocketGroup }
 					applySection(part, other)
@@ -204,7 +229,7 @@ function lens.compare(otherXml)
 					local raw = other.raws[part]
 					out = numbers(calcFunc({ repSlotName = part, repItem = raw and new("Item"):Item(raw) or nil }))
 				end
-				if not best or dps(out) > dps(best.out) then best = { index = index, part = part, out = out } end
+				if not waits and (not best or dps(out) > dps(best.out)) then best = { index = index, part = part, out = out } end
 			end
 			table.remove(todo, best.index)
 			applyPart(best.part, other)

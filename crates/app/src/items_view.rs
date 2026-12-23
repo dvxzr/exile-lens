@@ -70,6 +70,8 @@ pub fn slot_key(slot: &str) -> &'static str {
         "Amulet" => "slot.amulet",
         "Ring 1" => "slot.ring1",
         "Ring 2" => "slot.ring2",
+        // Гнездо самоцвета в дереве: слот называется «Jewel» и номер узла.
+        _ if slot.starts_with("Jewel ") => "slot.jewel",
         _ => "slot.belt",
     }
 }

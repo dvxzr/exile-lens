@@ -289,3 +289,6 @@ tree.attr_chosen = Выбрано: {attr}
 tree.attr_will = Получит: {attr}
 tree.attr_hint = Правый клик меняет характеристику
 undo.attr = характеристика узла
+slot.jewel = Самоцвет
+tree.socket_has = В гнезде: {name}
+tree.socket_empty = Гнездо пустое. Самоцвет ставится на вкладке «Вещи».

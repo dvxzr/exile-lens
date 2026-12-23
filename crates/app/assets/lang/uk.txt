@@ -289,3 +289,6 @@ tree.attr_chosen = Вибрано: {attr}
 tree.attr_will = Отримає: {attr}
 tree.attr_hint = Правий клік змінює характеристику
 undo.attr = характеристика вузла
+slot.jewel = Самоцвіт
+tree.socket_has = У гнізді: {name}
+tree.socket_empty = Гніздо порожнє. Самоцвіт ставиться на вкладці «Речі».

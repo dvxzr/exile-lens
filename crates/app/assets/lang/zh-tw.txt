@@ -289,3 +289,6 @@ tree.attr_chosen = 已選擇：{attr}
 tree.attr_will = 將獲得：{attr}
 tree.attr_hint = 右鍵更改屬性
 undo.attr = 節點屬性
+slot.jewel = 珠寶
+tree.socket_has = 插槽中：{name}
+tree.socket_empty = 插槽為空。在物品頁放入珠寶。

@@ -289,3 +289,6 @@ tree.attr_chosen = เลือกแล้ว: {attr}
 tree.attr_will = จะได้: {attr}
 tree.attr_hint = คลิกขวาเพื่อเปลี่ยนค่าสถานะ
 undo.attr = ค่าสถานะของโหนด
+slot.jewel = จูเวล
+tree.socket_has = ในช่อง: {name}
+tree.socket_empty = ช่องว่างอยู่ ใส่จูเวลได้ที่แท็บไอเทม

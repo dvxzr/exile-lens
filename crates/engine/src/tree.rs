@@ -65,6 +65,9 @@ pub struct TreeState {
     /// Взятые узлы характеристик: номер узла и выбор, 1 сила, 2 ловкость, 3 интеллект, 0 другой вариант.
     #[serde(default, deserialize_with = "list_or_empty")]
     pub attrs: Vec<(u32, u8)>,
+    /// Взятые гнёзда самоцветов: номер узла и название самоцвета в нём, пустое у свободного гнезда.
+    #[serde(default, deserialize_with = "list_or_empty")]
+    pub sockets: Vec<(u32, String)>,
     /// Какую характеристику получит новый узел: 1 сила, 2 ловкость, 3 интеллект.
     #[serde(default)]
     pub attr_default: u8,

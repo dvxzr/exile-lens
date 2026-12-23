@@ -289,3 +289,6 @@ tree.attr_chosen = Choisi : {attr}
 tree.attr_will = Recevra : {attr}
 tree.attr_hint = Le clic droit change l'attribut
 undo.attr = attribut du nœud
+slot.jewel = Joyau
+tree.socket_has = Dans le réceptacle : {name}
+tree.socket_empty = Le réceptacle est vide. Place un joyau dans l'onglet Objets.

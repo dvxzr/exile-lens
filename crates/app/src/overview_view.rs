@@ -245,37 +245,54 @@ fn gear(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slots: &[SlotInfo], wish: &mu
         for (col, names) in cols.iter_mut().zip(COLUMNS) {
             col.spacing_mut().item_spacing.y = 8.0;
             for name in names {
-                let Some(slot) = slots.iter().find(|s| s.slot == *name) else { continue };
-                let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(9, 8)).show(col, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.vertical_centered(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        art.item(ui, slot.item.as_ref().map_or("", |i| i.base.as_str()), Vec2::new(ui.available_width(), 52.0));
-                        ui.add_space(3.0);
-                        match &slot.item {
-                            Some(item) => {
-                                let name = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
-                                ui.add(egui::Label::new(name).truncate());
-                                let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
-                                ui.add(egui::Label::new(RichText::new(gain).size(12.5).color(UP)).truncate());
-                            }
-                            None => {
-                                ui.label(RichText::new(tr.t(slot_key(&slot.slot))).color(DIM));
-                            }
-                        }
-                    });
-                });
-                let response = inner.response.interact(egui::Sense::click()).on_hover_text(tr.t(slot_key(&slot.slot)));
-                if response.hovered() {
-                    col.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    col.painter().rect_stroke(response.rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-                }
-                if response.clicked() {
-                    wish.go = Some(Go::Slot(slot.slot.clone()));
+                if let Some(slot) = slots.iter().find(|s| s.slot == *name) {
+                    gear_tile(col, tr, art, slot, wish);
                 }
             }
         }
     });
+    // Самоцветы стоят под снаряжением: по одному на каждое взятое гнездо дерева.
+    let jewels: Vec<&SlotInfo> = slots.iter().filter(|s| s.socket.is_some()).collect();
+    for row in jewels.chunks(3) {
+        ui.add_space(8.0);
+        ui.columns(3, |cols| {
+            for (col, slot) in cols.iter_mut().zip(row) {
+                gear_tile(col, tr, art, slot, wish);
+            }
+        });
+    }
+}
+
+/// Плитка слота: картинка вещи, её название и главный вклад. Нажатие открывает вещь.
+fn gear_tile(col: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &SlotInfo, wish: &mut Wish) {
+    let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(9, 8)).show(col, |ui| {
+        ui.set_width(ui.available_width());
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            art.item(ui, slot.item.as_ref().map_or("", |i| i.base.as_str()), Vec2::new(ui.available_width(), 52.0));
+            ui.add_space(3.0);
+            match &slot.item {
+                Some(item) => {
+                    let name = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
+                    ui.add(egui::Label::new(name).truncate());
+                    let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
+                    ui.add(egui::Label::new(RichText::new(gain).size(12.5).color(UP)).truncate());
+                }
+                None => {
+                    ui.label(RichText::new(tr.t(slot_key(&slot.slot))).color(DIM));
+                    ui.label(RichText::new(tr.t("items.empty")).size(12.5).color(DIM));
+                }
+            }
+        });
+    });
+    let response = inner.response.interact(egui::Sense::click()).on_hover_text(tr.t(slot_key(&slot.slot)));
+    if response.hovered() {
+        col.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        col.painter().rect_stroke(response.rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    }
+    if response.clicked() {
+        wish.go = Some(Go::Slot(slot.slot.clone()));
+    }
 }
 
 /// Таблица умений. Нажатие делает умение основным.

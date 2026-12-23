@@ -2,13 +2,9 @@
 local json = require "dkjson"
 local lens = __lensTree
 
-local SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
 local GROUPS = { { "enchant", "enchantModLines" }, { "rune", "runeModLines" }, { "implicit", "implicitModLines" }, { "explicit", "explicitModLines" } }
 
-local function equipped(slotName)
-	local slot = build.itemsTab.slots[slotName]
-	return slot and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId] or nil
-end
+local equipped = lens.equipped
 
 local function title(item)
 	local base = (item.baseName or ""):gsub(" %(.+%)", "")
@@ -25,8 +21,8 @@ end
 function lens.slots()
 	local calcFunc, base = build.calcsTab:GetMiscCalculator(build)
 	local out = {}
-	for _, slotName in ipairs(SLOTS) do
-		local entry = { slot = slotName }
+	for _, slotName in ipairs(lens.gear_slots()) do
+		local entry = { slot = slotName, socket = lens.socket_of(slotName) }
 		local item = equipped(slotName)
 		if item and item.base then
 			entry.item = brief(slotName, item)

@@ -116,3 +116,12 @@ Implicits: 0
 +104 to maximum Mana
 +32% to Fire Resistance
 +244 to Stun Threshold
+---
+Jewel 28544
+Rarity: RARE
+Storm Shard
+Sapphire
+Implicits: 0
+14% increased Lightning Damage
+4% increased Cast Speed
+12% increased Critical Hit Chance for Spells

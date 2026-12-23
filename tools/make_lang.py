@@ -293,6 +293,9 @@ T = {
 "tree.attr_will": ["Will get: {attr}", "Отримає: {attr}", "Получит: {attr}", "Recevra : {attr}", "Erhält: {attr}", "Recibirá: {attr}", "Receberá: {attr}", "取得時: {attr}", "받게 될 것: {attr}", "จะได้: {attr}", "将获得：{attr}", "將獲得：{attr}"],
 "tree.attr_hint": ["Right click changes the attribute", "Правий клік змінює характеристику", "Правый клик меняет характеристику", "Le clic droit change l'attribut", "Rechtsklick ändert das Attribut", "El clic derecho cambia el atributo", "O clique direito muda o atributo", "右クリックで能力値を変更", "우클릭으로 능력치 변경", "คลิกขวาเพื่อเปลี่ยนค่าสถานะ", "右键更改属性", "右鍵更改屬性"],
 "undo.attr": ["node attribute", "характеристика вузла", "характеристика узла", "attribut du nœud", "Knotenattribut", "atributo del nodo", "atributo do nó", "ノードの能力値", "노드 능력치", "ค่าสถานะของโหนด", "节点属性", "節點屬性"],
+"slot.jewel": ["Jewel", "Самоцвіт", "Самоцвет", "Joyau", "Juwel", "Joya", "Joia", "ジュエル", "주얼", "จูเวล", "珠宝", "珠寶"],
+"tree.socket_has": ["In the socket: {name}", "У гнізді: {name}", "В гнезде: {name}", "Dans le réceptacle : {name}", "Im Sockel: {name}", "En el engarce: {name}", "No engaste: {name}", "ソケット内: {name}", "소켓에 장착됨: {name}", "ในช่อง: {name}", "插槽中：{name}", "插槽中：{name}"],
+"tree.socket_empty": ["The socket is empty. Put a jewel into it on the Items tab.", "Гніздо порожнє. Самоцвіт ставиться на вкладці «Речі».", "Гнездо пустое. Самоцвет ставится на вкладке «Вещи».", "Le réceptacle est vide. Place un joyau dans l'onglet Objets.", "Der Sockel ist leer. Setze im Reiter Gegenstände ein Juwel ein.", "El engarce está vacío. Coloca una joya en la pestaña Objetos.", "O engaste está vazio. Coloque uma joia na aba Itens.", "ソケットは空です。アイテムタブでジュエルを入れます。", "소켓이 비어 있습니다. 아이템 탭에서 주얼을 넣으세요.", "ช่องว่างอยู่ ใส่จูเวลได้ที่แท็บไอเทม", "插槽为空。在物品页放入珠宝。", "插槽為空。在物品頁放入珠寶。"],
 }
 out = os.path.join(os.path.dirname(__file__), "..", "crates", "app", "assets", "lang")
 for i, code in enumerate(L):

@@ -159,8 +159,8 @@ impl Engine {
             build.mainSocketGroup = 1
             -- Узлы характеристик на пути чародейки дают интеллект.
             build.spec.attributeIndex = 3
-            -- Несколько значимых узлов дерева: урон, скорость и защита.
-            for _, id in ipairs({ 51184, 61338, 3215, 3823, 36302, 2254, 19125, 44293, 9642 }) do
+            -- Несколько значимых узлов дерева: урон, скорость и защита. Последний это гнездо самоцвета.
+            for _, id in ipairs({ 51184, 61338, 3215, 3823, 36302, 2254, 19125, 44293, 9642, 28544 }) do
                 local node = build.spec.nodes[id]
                 if node and not node.alloc and node.path then
                     build.spec:AllocNode(node)

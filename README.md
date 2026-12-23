@@ -24,6 +24,10 @@ An open-source alternative to Path of Building: faster and easier to read.
   to all of them. Taken attribute nodes are marked with the colour of their choice.
 - Items: the slot list, the item card and the contribution of each of its lines. An item pasted
   as text can be tried on to see what it gives and what it takes away, and then equipped.
+- Jewels: every taken jewel socket of the tree is an item slot. A jewel can be tried on, equipped
+  and crafted like any other item, its contribution is shown line by line, the suggestions try
+  unique jewels too, and the comparison carries jewels over together with their sockets. On the
+  tree a socket with a jewel is marked and its tooltip names the jewel.
 - Damage breakdown: the chain from the skill's base damage to damage per second, with the
   multiplier at every step. Below it, the sources: which item or tree node gives how many percent.
 - Comparison: your build on the left, the other one on the right, the stats in the middle. Below,
@@ -46,7 +50,8 @@ An open-source alternative to Path of Building: faster and easier to read.
   T1 and the position of the value within its range. Every property says what it will give; one
   button fills the item for damage.
 
-Not there yet: jewels, notes, a share card, and pictures of unique items.
+Not there yet: the radius of a jewel drawn on the tree, notes, a share card, and pictures of
+unique items.
 
 ## Languages
 

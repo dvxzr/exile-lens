@@ -289,3 +289,6 @@ tree.attr_chosen = Chosen: {attr}
 tree.attr_will = Will get: {attr}
 tree.attr_hint = Right click changes the attribute
 undo.attr = node attribute
+slot.jewel = Jewel
+tree.socket_has = In the socket: {name}
+tree.socket_empty = The socket is empty. Put a jewel into it on the Items tab.

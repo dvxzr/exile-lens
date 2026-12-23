@@ -7,6 +7,38 @@ local function shown(node)
 	return node.x and node.group and not node.isProxy and not node.group.isProxy and node.type ~= "OnlyImage"
 end
 
+-- Слоты снаряжения. Гнездо самоцвета в дереве это тоже слот: он есть, пока гнездо взято.
+local GEAR = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+
+function lens.socket_of(slotName)
+	return tonumber(tostring(slotName):match("^Jewel (%d+)$"))
+end
+
+function lens.gear_slots()
+	local list = {}
+	for _, name in ipairs(GEAR) do list[#list + 1] = name end
+	local sockets = {}
+	for id in pairs(build.spec.allocNodes) do
+		if build.itemsTab.sockets[id] then sockets[#sockets + 1] = id end
+	end
+	table.sort(sockets)
+	for _, id in ipairs(sockets) do list[#list + 1] = "Jewel " .. id end
+	return list
+end
+
+-- Вещь в слоте. Какой самоцвет стоит в гнезде, помнит дерево, а не слот.
+function lens.equipped(slotName)
+	local slot = build.itemsTab.slots[slotName]
+	if not slot then return nil end
+	local id = slot.selItemId
+	local socket = lens.socket_of(slotName)
+	if socket then
+		local inTree = build.spec.jewels[socket]
+		if inTree and inTree ~= 0 then id = inTree end
+	end
+	return id and id ~= 0 and build.itemsTab.items[id] or nil
+end
+
 function lens.tree()
 	local spec = build.spec
 	local tree = spec.tree
@@ -203,14 +235,19 @@ end
 
 function lens.state()
 	local spec = build.spec
-	local alloc, attrs = {}, {}
+	local alloc, attrs, sockets = {}, {}, {}
 	for id, node in pairs(spec.allocNodes) do
 		alloc[#alloc + 1] = id
 		if node.isAttribute then attrs[#attrs + 1] = { id, attr_index(node.dn) } end
+		if build.itemsTab.sockets[id] then
+			local item = lens.equipped("Jewel " .. id)
+			local name = item and (item.title or ((item.namePrefix or "") .. (item.baseName or "") .. (item.nameSuffix or ""))) or ""
+			sockets[#sockets + 1] = { id, name }
+		end
 	end
 	local used, ascUsed = spec:CountAllocNodes()
 	return json.encode({
-		alloc = alloc, attrs = attrs, attr_default = lens.attr_default(), used = used, asc_used = ascUsed,
+		alloc = alloc, attrs = attrs, sockets = sockets, attr_default = lens.attr_default(), used = used, asc_used = ascUsed,
 		ascendancy = spec.curAscendClassBaseName ~= "None" and spec.curAscendClassBaseName or nil,
 	})
 end

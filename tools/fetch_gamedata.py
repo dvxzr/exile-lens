@@ -134,6 +134,8 @@ def names_dictionary(folder):
     names, nodes = {}, {}
 
     def pair(en, lo):
+        # В названиях встречается та же разметка, что и в свойствах: [Jewel|самоцвета].
+        lo = plain(lo) if lo else lo
         if en and lo and en != lo:
             names.setdefault(en, lo)
 
@@ -155,7 +157,7 @@ def names_dictionary(folder):
     for key, node in en_tree.items():
         lo = lo_tree.get(key, {}).get("name")
         if lo and node.get("name"):
-            nodes[str(node["hash"])] = lo
+            nodes[str(node["hash"])] = plain(lo)
             pair(node["name"], lo)
     return names, nodes
 

@@ -2,13 +2,11 @@
 local json = require "dkjson"
 local lens = __lensTree
 
-local SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
 
 local function dps(out) return math.max(out.CombinedDPS or 0, out.TotalDPS or 0) end
 
 local function worn(slotName)
-	local slot = build.itemsTab.slots[slotName]
-	local item = slot and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
+	local item = lens.equipped(slotName)
 	if not item then return nil end
 	return item.title or ((item.namePrefix or "") .. (item.baseName or "") .. (item.nameSuffix or ""))
 end
@@ -21,6 +19,7 @@ function lens.suggestions()
 
 	-- Каждая уникальная вещь примеряется в слот, где она даёт больше всего урона.
 	local items = {}
+	local SLOTS = lens.gear_slots()
 	for _, item in pairs(main.uniqueDB.list or {}) do
 		if item.base and ((item.requirements and item.requirements.level) or 0) <= (build.characterLevel or 1) then
 			local best

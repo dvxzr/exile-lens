@@ -10,6 +10,8 @@ local SLOT_TYPES = {
 
 local function fits(slotName, base)
 	if base.hidden then return false end
+	-- В гнездо дерева идёт любой самоцвет, кроме вневременных: у них нет собираемых свойств.
+	if lens.socket_of(slotName) then return base.type == "Jewel" and base.subType ~= "Timeless" end
 	if slotName == "Weapon 1" then return base.weapon ~= nil or base.type == "Wand" or base.type == "Staff" or base.type == "Sceptre" end
 	local types = SLOT_TYPES[slotName]
 	return types and types[base.type] or false
