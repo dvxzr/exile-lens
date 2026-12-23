@@ -1,0 +1,12 @@
+[package]
+name = "exile-lens-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Расчёт билдов Path of Exile 2: движок Path of Building внутри Rust"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+flate2 = "1"
+mlua = { version = "0.12", features = ["luajit", "vendored"] }

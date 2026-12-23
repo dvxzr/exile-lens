@@ -1,0 +1,225 @@
+//! Расчёт билдов Path of Exile 2.
+//!
+//! Сейчас все числа считает оригинальный движок Path of Building 2: его код на Lua
+//! работает внутри LuaJIT, встроенного в приложение. Rust отвечает за загрузку,
+//! коды билдов и выдачу результата. Так числа с первого дня совпадают с PoB,
+//! а медленные места можно переносить на Rust по одному и сверять с оригиналом.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::{anyhow, bail, Context, Result};
+use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
+use base64::Engine as _;
+use mlua::{Lua, Table};
+
+const BOOT: &str = include_str!("boot.lua");
+
+/// Короткая сводка по загруженному билду.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Summary {
+    pub name: String,
+    pub class: String,
+    pub ascendancy: String,
+    pub level: u32,
+    pub main_skill: String,
+    /// Все числовые итоги расчёта под именами PoB: `TotalDPS`, `Life`, `Mana` и так далее.
+    pub stats: BTreeMap<String, f64>,
+}
+
+impl Summary {
+    pub fn stat(&self, key: &str) -> f64 {
+        self.stats.get(key).copied().unwrap_or(0.0)
+    }
+}
+
+/// Запущенный движок Path of Building.
+pub struct Engine {
+    lua: Lua,
+}
+
+fn lx<T>(r: mlua::Result<T>) -> Result<T> {
+    r.map_err(|e| anyhow!("{e}"))
+}
+
+impl Engine {
+    /// Запускает движок. `pob_root` это папка с исходниками PoB2 (в ней лежат `src` и `runtime`),
+    /// `user_dir` это папка, куда PoB может писать свои настройки.
+    ///
+    /// Меняет текущую папку процесса на `src` внутри PoB: его код открывает файлы по относительным путям.
+    pub fn start(pob_root: &Path, user_dir: &Path) -> Result<Engine> {
+        let src = pob_root.join("src");
+        if !src.join("Launch.lua").is_file() {
+            bail!("в папке {} нет исходников Path of Building 2", pob_root.display());
+        }
+        std::fs::create_dir_all(user_dir).with_context(|| format!("не удалось создать {}", user_dir.display()))?;
+        std::env::set_current_dir(&src).with_context(|| format!("не удалось перейти в {}", src.display()))?;
+
+        // Коду PoB нужны все стандартные библиотеки LuaJIT, в том числе debug.
+        let lua = unsafe { Lua::unsafe_new() };
+        let started = Instant::now();
+        let host = lx(lua.create_table())?;
+        lx(host.set(
+            "inflate",
+            lx(lua.create_function(|lua, data: mlua::LuaString| match inflate(&data.as_bytes()) {
+                Ok(out) => Ok((Some(lua.create_string(&out)?), None)),
+                Err(e) => Ok((None, Some(e.to_string()))),
+            }))?,
+        ))?;
+        lx(host.set("deflate", lx(lua.create_function(|lua, data: mlua::LuaString| lua.create_string(deflate(&data.as_bytes()))))?))?;
+        lx(host.set("time", lx(lua.create_function(move |_, ()| Ok(started.elapsed().as_millis() as f64)))?))?;
+        lx(host.set("user", user_dir.to_string_lossy().replace('\\', "/")))?;
+        lx(lua.globals().set("__lens", host))?;
+        lx(lua.load(BOOT).set_name("=exile-lens/boot.lua").exec()).context("Path of Building не запустился")?;
+        Ok(Engine { lua })
+    }
+
+    /// Пустой билд.
+    pub fn new_build(&self) -> Result<()> {
+        lx(self.lua.load("newBuild()").exec())?;
+        self.check()
+    }
+
+    /// Билд-пример для первого запуска: чародейка 90 уровня с «Искрой».
+    pub fn load_demo(&self) -> Result<()> {
+        self.new_build()?;
+        self.run(
+            r#"
+            for id, class in pairs(build.spec.tree.classes) do
+                if class.name == "Sorceress" then build.spec:SelectClass(id) end
+            end
+            build.characterLevel = 90
+            build.characterLevelAutoMode = false
+            build.skillsTab:PasteSocketGroup("Spark 20/0  1\n")
+            "#,
+        )?;
+        self.recalc()
+    }
+
+    /// Загружает билд из XML, как его хранит PoB.
+    pub fn load_xml(&self, xml: &str, name: &str) -> Result<()> {
+        let f: mlua::Function = lx(self.lua.globals().get("loadBuildFromXML"))?;
+        lx(f.call::<()>((xml, name)))?;
+        self.check()
+    }
+
+    /// Загружает билд из кода, которым делятся игроки.
+    pub fn load_code(&self, code: &str) -> Result<()> {
+        self.load_xml(&decode_code(code)?, "")
+    }
+
+    /// Текущий билд в виде XML.
+    pub fn export_xml(&self) -> Result<String> {
+        lx(self.lua.load("return build:SaveDB('code')").eval::<String>())
+    }
+
+    /// Текущий билд в виде кода для обмена.
+    pub fn export_code(&self) -> Result<String> {
+        Ok(encode_code(&self.export_xml()?))
+    }
+
+    /// Пересчитывает билд после изменений, сделанных через [`Engine::run`].
+    pub fn recalc(&self) -> Result<()> {
+        lx(self.lua.load("build.buildFlag = true runCallback('OnFrame')").exec())?;
+        self.check()
+    }
+
+    /// Выполняет код на Lua внутри движка. Нужен, пока не у всех действий есть своя функция.
+    pub fn run(&self, chunk: &str) -> Result<()> {
+        lx(self.lua.load(chunk).exec())
+    }
+
+    /// Итоги расчёта.
+    pub fn summary(&self) -> Result<Summary> {
+        let (name, class, ascendancy, level, main_skill, stats): (String, String, String, f64, String, Table) = lx(self
+            .lua
+            .load(
+                r#"
+                local out, s = build.calcsTab.mainOutput or {}, {}
+                for k, v in pairs(out) do
+                    if type(k) == "string" and type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then s[k] = v end
+                end
+                local env = build.calcsTab.mainEnv
+                local skill = env and env.player and env.player.mainSkill
+                local skillName = skill and skill.activeEffect and skill.activeEffect.grantedEffect.name or ""
+                return build.buildName or "", build.spec.curClassName or "", build.spec.curAscendClassName or "",
+                    build.characterLevel or 1, skillName, s
+                "#,
+            )
+            .eval())?;
+        let mut map = BTreeMap::new();
+        for pair in stats.pairs::<String, f64>() {
+            let (k, v) = lx(pair)?;
+            map.insert(k, v);
+        }
+        Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, stats: map })
+    }
+
+    fn check(&self) -> Result<()> {
+        let msg: Option<String> = lx(self.lua.load("local m = __mainObject__.promptMsg __mainObject__.promptMsg = nil return m").eval())?;
+        match msg {
+            Some(m) => bail!("Path of Building сообщил об ошибке: {m}"),
+            None => Ok(()),
+        }
+    }
+}
+
+fn inflate(data: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if data.starts_with(&[0x1f, 0x8b]) {
+        flate2::read::GzDecoder::new(data).read_to_end(&mut out)?;
+    } else {
+        flate2::read::ZlibDecoder::new(data).read_to_end(&mut out)?;
+    }
+    Ok(out)
+}
+
+fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(data).expect("запись в память");
+    enc.finish().expect("запись в память")
+}
+
+/// Превращает код билда в XML. Код это XML, сжатый zlib и записанный в base64 для ссылок.
+pub fn decode_code(code: &str) -> Result<String> {
+    let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    if clean.is_empty() {
+        bail!("код билда пустой");
+    }
+    let raw = URL_SAFE
+        .decode(&clean)
+        .or_else(|_| URL_SAFE_NO_PAD.decode(clean.trim_end_matches('=')))
+        .or_else(|_| base64::engine::general_purpose::STANDARD.decode(&clean))
+        .map_err(|_| anyhow!("это не код билда: в нём есть лишние символы"))?;
+    let xml = inflate(&raw).map_err(|_| anyhow!("код билда повреждён или вставлен не целиком"))?;
+    String::from_utf8(xml).map_err(|_| anyhow!("код билда повреждён: внутри не текст"))
+}
+
+/// Превращает XML билда в код для обмена.
+pub fn encode_code(xml: &str) -> String {
+    URL_SAFE.encode(deflate(xml.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_round_trip() {
+        let xml = "<PathOfBuilding2><Build level=\"90\" className=\"Sorceress\"/></PathOfBuilding2>";
+        let code = encode_code(xml);
+        assert!(!code.contains('+') && !code.contains('/'));
+        assert_eq!(decode_code(&code).unwrap(), xml);
+        assert_eq!(decode_code(&format!("  {}\n", code)).unwrap(), xml);
+    }
+
+    #[test]
+    fn bad_codes_are_explained() {
+        assert!(decode_code("").unwrap_err().to_string().contains("пустой"));
+        assert!(decode_code("это не код").unwrap_err().to_string().contains("не код"));
+        let code = encode_code("<a/>");
+        assert!(decode_code(&code[..code.len() / 2]).is_err());
+    }
+}
