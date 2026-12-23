@@ -9,18 +9,37 @@ use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, 
 use exile_lens_engine::Summary;
 
 use crate::paths;
+use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Reply, Worker};
 
-const BG: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0a);
-const PANEL: Color32 = Color32::from_rgb(0x0e, 0x0e, 0x0f);
-const FIELD: Color32 = Color32::from_rgb(0x14, 0x14, 0x15);
-const LINE: Color32 = Color32::from_rgb(0x24, 0x24, 0x26);
-const INK: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf1);
-const MID: Color32 = Color32::from_rgb(0xb3, 0xb3, 0xaf);
-const DIM: Color32 = Color32::from_rgb(0x8b, 0x8b, 0x87);
-const WARN: Color32 = Color32::from_rgb(0xea, 0xb6, 0x76);
+pub const BG: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0a);
+pub const PANEL: Color32 = Color32::from_rgb(0x0e, 0x0e, 0x0f);
+pub const FIELD: Color32 = Color32::from_rgb(0x14, 0x14, 0x15);
+pub const LINE: Color32 = Color32::from_rgb(0x24, 0x24, 0x26);
+pub const INK: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf1);
+pub const MID: Color32 = Color32::from_rgb(0xb3, 0xb3, 0xaf);
+pub const DIM: Color32 = Color32::from_rgb(0x8b, 0x8b, 0x87);
+pub const WARN: Color32 = Color32::from_rgb(0xea, 0xb6, 0x76);
+pub const UP: Color32 = Color32::from_rgb(0x86, 0xe0, 0xae);
 
-pub fn run(screenshot: Option<PathBuf>, code: Option<String>) -> Result<()> {
+/// С чем открыть окно: нужно для снимков и для запуска сразу с билдом.
+#[derive(Default)]
+pub struct Start {
+    pub screenshot: Option<PathBuf>,
+    pub code: Option<String>,
+    pub tree: bool,
+    pub hover: Option<u32>,
+    /// Взять этот узел сразу после загрузки, тем же путём, что и клик.
+    pub take: Option<u32>,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Tab {
+    Overview,
+    Tree,
+}
+
+pub fn run(start: Start) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Exile Lens")
@@ -28,7 +47,7 @@ pub fn run(screenshot: Option<PathBuf>, code: Option<String>) -> Result<()> {
             .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, screenshot, code)))))
+    eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
         .map_err(|e| anyhow!("окно не открылось: {e}"))
 }
 
@@ -69,6 +88,11 @@ fn setup(ctx: &egui::Context) {
 struct App {
     worker: Worker,
     build: Option<(Summary, bool)>,
+    tree_state: exile_lens_engine::TreeState,
+    tree: Option<TreeView>,
+    tab: Tab,
+    start_hover: Option<u32>,
+    start_take: Option<u32>,
     busy: bool,
     error: Option<String>,
     import_open: bool,
@@ -86,36 +110,71 @@ struct Shot {
 }
 
 impl App {
-    fn new(ctx: &egui::Context, screenshot: Option<PathBuf>, code: Option<String>) -> App {
+    fn new(ctx: &egui::Context, start: Start) -> App {
         setup(ctx);
         let wake = ctx.clone();
         let worker = Worker::spawn(paths::pob_root(), paths::user_dir(), move || wake.request_repaint());
-        worker.send(code.map_or(Cmd::Demo, Cmd::LoadCode));
+        worker.send(start.code.map_or(Cmd::Demo, Cmd::LoadCode));
         App {
             worker,
             build: None,
+            tree_state: Default::default(),
+            tree: None,
+            tab: if start.tree { Tab::Tree } else { Tab::Overview },
+            start_hover: start.hover,
+            start_take: start.take,
             busy: true,
             error: None,
             import_open: false,
             code: String::new(),
             filter: String::new(),
-            shot: screenshot.map(|path| Shot { path, frames_ready: 0, asked: false, done: Arc::new(AtomicBool::new(false)) }),
+            shot: start.screenshot.map(|path| Shot { path, frames_ready: 0, asked: false, done: Arc::new(AtomicBool::new(false)) }),
         }
     }
 
-    fn poll(&mut self) {
+    fn poll(&mut self, ctx: &egui::Context) {
         while let Some(reply) = self.worker.poll() {
-            self.busy = false;
             match reply {
-                Reply::Loaded { summary, demo } => {
-                    self.build = Some((summary, demo));
+                Reply::Build { summary, state, demo } => {
+                    self.busy = false;
                     self.error = None;
-                    if !demo {
-                        self.import_open = false;
-                        self.code.clear();
+                    let was_demo = self.build.as_ref().is_some_and(|b| b.1);
+                    self.build = Some((summary, demo.unwrap_or(was_demo)));
+                    match demo {
+                        // Загружен другой билд: старое дерево больше не подходит, новое придёт следом.
+                        Some(is_demo) => {
+                            self.tree = None;
+                            if !is_demo {
+                                self.import_open = false;
+                                self.code.clear();
+                            }
+                        }
+                        None => {
+                            if let Some(t) = &mut self.tree {
+                                t.set_state(&state);
+                            }
+                        }
+                    }
+                    self.tree_state = state;
+                }
+                Reply::Tree(bundle) => {
+                    let mut view = TreeView::new(ctx, *bundle, &self.tree_state);
+                    view.forced_hover = self.start_hover;
+                    self.tree = Some(view);
+                    if let Some(id) = self.start_take.take() {
+                        self.busy = true;
+                        self.worker.send(Cmd::Toggle(id));
                     }
                 }
-                Reply::Failed(e) => self.error = Some(e),
+                Reply::Preview { id, preview } => {
+                    if let Some(t) = &mut self.tree {
+                        t.set_preview(id, preview);
+                    }
+                }
+                Reply::Failed(e) => {
+                    self.busy = false;
+                    self.error = Some(e);
+                }
             }
         }
     }
@@ -126,7 +185,9 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        if self.build.is_some() || self.error.is_some() {
+        // Для снимка дерева ждём и само дерево, и расчёт прибавки под мышью.
+        let tree_ready = self.tab != Tab::Tree || (!self.busy && self.tree.as_ref().is_some_and(|t| t.settled()));
+        if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
         if shot.frames_ready == 5 && !shot.asked {
@@ -152,8 +213,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.poll();
         let ctx = ui.ctx().clone();
+        self.poll(&ctx);
         self.screenshot(&ctx);
 
         egui::Panel::top("top")
@@ -200,6 +261,13 @@ impl App {
                     ui.label(RichText::new("Запускаю движок расчёта…").color(DIM));
                 }
                 None => {}
+            }
+            ui.add_space(26.0);
+            for (tab, title) in [(Tab::Overview, "Обзор"), (Tab::Tree, "Дерево")] {
+                let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
+                if ui.add(egui::Button::new(text).frame(false)).clicked() {
+                    self.tab = tab;
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = if self.import_open { "Закрыть" } else { "Открыть код билда" };
@@ -278,12 +346,31 @@ impl App {
             ui.label(RichText::new(e).color(WARN));
             ui.add_space(10.0);
         }
-        let Some((s, demo)) = &self.build else {
+        if self.build.is_none() {
             if self.error.is_none() {
                 ui.label(RichText::new("Загружаю данные игры, это занимает пару секунд.").color(DIM));
             }
             return;
-        };
+        }
+        if self.tab == Tab::Tree {
+            match &mut self.tree {
+                Some(tree) => {
+                    let wish = tree.ui(ui);
+                    if let Some(id) = wish.toggle {
+                        self.busy = true;
+                        self.worker.send(Cmd::Toggle(id));
+                    }
+                    if let Some(id) = wish.preview {
+                        self.worker.send(Cmd::Preview(id));
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("Готовлю дерево…").color(DIM));
+                }
+            }
+            return;
+        }
+        let Some((s, demo)) = &self.build else { return };
         ui.label(RichText::new("Все числа расчёта").family(display()).size(22.0).variation("wght", 500.0));
         let about = if *demo {
             "Это билд-пример. Нажми «Открыть код билда» и вставь код из Path of Building 2, чтобы увидеть свой."

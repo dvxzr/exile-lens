@@ -3,9 +3,12 @@
 //! Запуск без параметров открывает окно. Ещё есть:
 //! * `exile-lens <код или файл>` открывает окно сразу с этим билдом;
 //! * `exile-lens stats <код или файл>` печатает итоги расчёта и выходит;
-//! * `exile-lens --screenshot <файл.png> [код или файл]` сохраняет снимок окна и выходит.
+//! * `exile-lens --screenshot <файл.png>` сохраняет снимок окна и выходит. Вместе с ним работают
+//!   `--tree` (открыть дерево), `--hover <номер узла>` (показать подсказку узла)
+//!   и `--take <номер узла>` (взять узел, как по клику).
 
 mod paths;
+mod tree_view;
 mod ui;
 mod worker;
 
@@ -16,20 +19,36 @@ use exile_lens_engine::Engine;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
-        Some("stats") => stats(args.get(1).map(String::as_str)),
-        Some("--screenshot") => {
-            let Some(path) = args.get(1) else { bail!("после --screenshot нужен путь к файлу .png") };
-            // Движок меняет текущую папку, поэтому путь делаем полным заранее.
-            let code = args.get(2).map(|s| read_code(s)).transpose()?;
-            ui::run(Some(std::path::absolute(PathBuf::from(path))?), code)
-        }
-        Some(source) if !source.starts_with('-') => ui::run(None, Some(read_code(source)?)),
-        Some(other) => {
-            bail!("неизвестный параметр «{other}». Доступны: <код или файл>, stats <код или файл>, --screenshot <файл.png> [код или файл]")
-        }
-        None => ui::run(None, None),
+    if args.first().map(String::as_str) == Some("stats") {
+        return stats(args.get(1).map(String::as_str));
     }
+    let mut start = ui::Start::default();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--screenshot" => {
+                let Some(path) = it.next() else { bail!("после --screenshot нужен путь к файлу .png") };
+                // Движок меняет текущую папку, поэтому путь делаем полным заранее.
+                start.screenshot = Some(std::path::absolute(PathBuf::from(path))?);
+            }
+            "--tree" => start.tree = true,
+            "--take" => {
+                let id = it.next().and_then(|s| s.parse().ok());
+                let Some(id) = id else { bail!("после --take нужен номер узла дерева") };
+                start.take = Some(id);
+            }
+            "--hover" => {
+                let id = it.next().and_then(|s| s.parse().ok());
+                let Some(id) = id else { bail!("после --hover нужен номер узла дерева") };
+                start.hover = Some(id);
+            }
+            other if other.starts_with('-') => {
+                bail!("неизвестный параметр «{other}». Доступны: <код или файл>, stats <код или файл>, --screenshot <файл.png>, --tree, --hover <номер узла>, --take <номер узла>")
+            }
+            source => start.code = Some(read_code(source)?),
+        }
+    }
+    ui::run(start)
 }
 
 /// Код билда можно передать текстом или путём к файлу с ним.

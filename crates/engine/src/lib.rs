@@ -15,7 +15,14 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use mlua::{Lua, Table};
 
+mod icons;
+mod tree;
+
+pub use icons::{build_icon_sheets, IconRef, IconSheet};
+pub use tree::{strip_colors, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
+
 const BOOT: &str = include_str!("boot.lua");
+const TREE: &str = include_str!("tree.lua");
 
 /// Короткая сводка по загруженному билду.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -73,6 +80,8 @@ impl Engine {
         lx(host.set("user", user_dir.to_string_lossy().replace('\\', "/")))?;
         lx(lua.globals().set("__lens", host))?;
         lx(lua.load(BOOT).set_name("=exile-lens/boot.lua").exec()).context("Path of Building не запустился")?;
+        let lens: Table = lx(lua.load(TREE).set_name("=exile-lens/tree.lua").eval())?;
+        lx(lua.globals().set("__lensTree", lens))?;
         Ok(Engine { lua })
     }
 
@@ -155,6 +164,21 @@ impl Engine {
             map.insert(k, v);
         }
         Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, stats: map })
+    }
+
+    fn lens_fn(&self, func: &str) -> Result<mlua::Function> {
+        let lens: Table = lx(self.lua.globals().get("__lensTree"))?;
+        lx(lens.get(func))
+    }
+
+    pub(crate) fn call_lens(&self, func: &str, arg: Option<u32>) -> Result<String> {
+        lx(self.lens_fn(func)?.call::<String>(arg))
+    }
+
+    pub(crate) fn call_toggle(&self, id: u32) -> Result<bool> {
+        let changed = lx(self.lens_fn("toggle")?.call::<bool>(id))?;
+        self.check()?;
+        Ok(changed)
     }
 
     fn check(&self) -> Result<()> {

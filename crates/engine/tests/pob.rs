@@ -40,5 +40,42 @@ fn spark_build_survives_export_and_import() {
     let demo = engine.summary().unwrap();
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
+    // Дерево: узлы и связи выгружаются, узел берётся вместе с путём и убирается обратно.
+    let tree = engine.tree().unwrap();
+    assert!(tree.nodes.len() > 2000 && tree.edges.len() > 2000, "узлов {}, связей {}", tree.nodes.len(), tree.edges.len());
+    assert!(tree.edges.iter().any(|e| e.r.is_some()) && tree.edges.iter().any(|e| e.r.is_none()), "есть и дуги, и прямые");
+    let before = engine.tree_state().unwrap();
+    let target = tree
+        .nodes
+        .iter()
+        .filter(|n| n.kind == exile_lens_engine::NodeKind::Notable && n.ascendancy.is_none())
+        .find(|n| {
+            let p = engine.node_preview(n.id).unwrap();
+            (2..=8).contains(&p.path.len()) && p.changes.iter().any(|c| c.key == "Life" || c.key == "CombinedDPS")
+        })
+        .expect("рядом со стартом есть значимый узел, который что-то меняет");
+    let preview = engine.node_preview(target.id).unwrap();
+    assert!(!preview.removing);
+    assert_eq!(engine.tree_state().unwrap().used, before.used, "предварительный расчёт не меняет билд");
+    assert!(engine.toggle_node(target.id).unwrap());
+    let after = engine.tree_state().unwrap();
+    assert_eq!(after.used as usize, before.used as usize + preview.path.len());
+    let now = engine.summary().unwrap();
+    for c in &preview.changes {
+        assert!(
+            (now.stat(&c.key) - c.after).abs() < 1e-6 * c.after.abs().max(1.0),
+            "{}: обещано {}, стало {}",
+            c.key,
+            c.after,
+            now.stat(&c.key)
+        );
+    }
+    println!("узел {} ({}), путь {}, изменения {:?}", target.name, target.id, preview.path.len(), preview.changes);
+    // Обратный клик убирает сам узел и всё, что от него зависит. Путь до него остаётся.
+    let removal = engine.node_preview(target.id).unwrap();
+    assert!(removal.removing && !removal.path.is_empty());
+    assert!(engine.toggle_node(target.id).unwrap());
+    assert_eq!(engine.tree_state().unwrap().used as usize, after.used as usize - removal.path.len());
+
     std::fs::write(root().join("target/demo-code.txt"), engine.export_code().unwrap()).unwrap();
 }

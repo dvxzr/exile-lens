@@ -1,0 +1,576 @@
+//! Экран дерева умений: движение, масштаб, подсказка с прибавкой и взятие узлов.
+
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
+use exile_lens_engine::{NodeKind, NodePreview, Tree, TreeState};
+
+use crate::ui::{num, DIM, INK, MID, UP, WARN};
+use crate::worker::TreeBundle;
+
+const EDGE: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x33);
+const TAKEN: Color32 = Color32::from_rgb(0xd9, 0xd6, 0xcf);
+const NODE_FILL: Color32 = Color32::from_rgb(0x17, 0x17, 0x1a);
+const NODE_RING: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x52);
+const TIP: Color32 = Color32::from_rgb(0x16, 0x16, 0x18);
+const TIP_LINE: Color32 = Color32::from_rgb(0x34, 0x34, 0x38);
+
+struct Node {
+    id: u32,
+    pos: Vec2,
+    radius: f32,
+    kind: NodeKind,
+    name: String,
+    stats: Vec<String>,
+    ascendancy: Option<String>,
+    /// Для поиска: название и свойства строчными буквами.
+    text: String,
+    icon: Option<(usize, Rect)>,
+}
+
+struct Edge {
+    a: usize,
+    b: usize,
+    points: Vec<Vec2>,
+    min: Vec2,
+    max: Vec2,
+}
+
+/// Что экран просит сделать после кадра.
+#[derive(Default)]
+pub struct Wish {
+    pub toggle: Option<u32>,
+    pub preview: Option<u32>,
+}
+
+pub struct TreeView {
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+    index: HashMap<u32, usize>,
+    textures: Vec<egui::TextureHandle>,
+    taken: HashSet<u32>,
+    used: u32,
+    ascendancy: Option<String>,
+    center: Vec2,
+    zoom: f32,
+    target: Option<(Vec2, f32)>,
+    fitted: bool,
+    hover: Option<u32>,
+    /// Узел под мышью задаётся снаружи, когда нужен снимок окна с подсказкой.
+    pub forced_hover: Option<u32>,
+    asked: Option<u32>,
+    preview: Option<(u32, NodePreview)>,
+    pub search: String,
+}
+
+impl TreeView {
+    pub fn new(ctx: &egui::Context, bundle: TreeBundle, state: &TreeState) -> TreeView {
+        let textures: Vec<_> = bundle
+            .sheets
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let image = egui::ColorImage::from_rgba_unmultiplied([(s.cols * s.cell) as usize, (s.rows * s.cell) as usize], &s.rgba);
+                ctx.load_texture(format!("tree-icons-{i}"), image, egui::TextureOptions::LINEAR)
+            })
+            .collect();
+        let nodes: Vec<Node> = bundle
+            .tree
+            .nodes
+            .iter()
+            .map(|n| {
+                let icon = bundle.icons.get(&n.id).map(|r| {
+                    let s = &bundle.sheets[r.sheet];
+                    let (cx, cy) = ((r.index % s.cols) as f32, (r.index / s.cols) as f32);
+                    let uv = Rect::from_min_size(
+                        Pos2::new(cx / s.cols as f32, cy / s.rows as f32),
+                        Vec2::new(1.0 / s.cols as f32, 1.0 / s.rows as f32),
+                    );
+                    (r.sheet, uv)
+                });
+                let radius = match n.kind {
+                    NodeKind::Normal => 46.0,
+                    NodeKind::Notable => 78.0,
+                    NodeKind::Keystone => 110.0,
+                    NodeKind::Socket => 70.0,
+                    NodeKind::Mastery => 60.0,
+                    NodeKind::ClassStart | NodeKind::AscendClassStart => 60.0,
+                };
+                Node {
+                    id: n.id,
+                    pos: Vec2::new(n.x, n.y),
+                    radius,
+                    kind: n.kind,
+                    text: format!("{} {}", n.name, n.stats.join(" ")).to_lowercase(),
+                    name: n.name.clone(),
+                    stats: n.stats.clone(),
+                    ascendancy: n.ascendancy.clone(),
+                    icon,
+                }
+            })
+            .collect();
+        let index: HashMap<u32, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        let edges = build_edges(&bundle.tree, &nodes, &index);
+        let mut view = TreeView {
+            nodes,
+            edges,
+            index,
+            textures,
+            taken: HashSet::new(),
+            used: 0,
+            ascendancy: None,
+            center: Vec2::ZERO,
+            zoom: 0.03,
+            target: None,
+            fitted: false,
+            hover: None,
+            forced_hover: None,
+            asked: None,
+            preview: None,
+            search: String::new(),
+        };
+        view.set_state(state);
+        view
+    }
+
+    pub fn set_state(&mut self, state: &TreeState) {
+        self.taken = state.alloc.iter().copied().collect();
+        self.used = state.used;
+        self.ascendancy = state.ascendancy.clone();
+        // После изменения дерева старый расчёт прибавки уже неверен.
+        self.preview = None;
+        self.asked = None;
+    }
+
+    pub fn set_preview(&mut self, id: u32, preview: NodePreview) {
+        if self.hover == Some(id) {
+            self.preview = Some((id, preview));
+        }
+    }
+
+    /// Дерево дорисовано: переход закончен и прибавка для узла под мышью посчитана.
+    pub fn settled(&self) -> bool {
+        self.fitted && self.target.is_none() && self.hover.is_none_or(|id| self.preview.as_ref().is_some_and(|p| p.0 == id))
+    }
+
+    fn visible(&self, n: &Node) -> bool {
+        match &n.ascendancy {
+            Some(a) => self.ascendancy.as_ref() == Some(a),
+            None => true,
+        }
+    }
+
+    /// Куда смотреть, чтобы в окно поместились все взятые узлы, или всё дерево.
+    fn fit(&self, rect: Rect, all: bool) -> (Vec2, f32) {
+        let mut min = Vec2::splat(f32::MAX);
+        let mut max = Vec2::splat(f32::MIN);
+        let mut count = 0;
+        for n in self.nodes.iter().filter(|n| self.visible(n) && (all || self.taken.contains(&n.id))) {
+            min = min.min(n.pos);
+            max = max.max(n.pos);
+            count += 1;
+        }
+        if count == 0 {
+            return (Vec2::ZERO, 0.03);
+        }
+        // Вокруг билда оставляем место, чтобы было видно, куда расти.
+        let pad = if all { 600.0 } else { 2600.0 };
+        let size = max - min + Vec2::splat(pad * 2.0);
+        let zoom = (rect.width() / size.x).min(rect.height() / size.y).clamp(0.012, 0.45);
+        ((min + max) / 2.0, zoom)
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui) -> Wish {
+        let mut wish = Wish::default();
+        let mut fit_to: Option<bool> = None;
+        let mut zoom_by = 1.0;
+        ui.horizontal(|ui| {
+            if ui.button("К билду").clicked() {
+                fit_to = Some(false);
+            }
+            if ui.button("Всё дерево").clicked() {
+                fit_to = Some(true);
+            }
+            if ui.button("−").on_hover_text("Отдалить").clicked() {
+                zoom_by = 1.0 / 1.5;
+            }
+            if ui.button("+").on_hover_text("Приблизить").clicked() {
+                zoom_by = 1.5;
+            }
+            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Найти узел, например lightning").desired_width(260.0));
+            let needle = self.search.trim().to_lowercase();
+            if !needle.is_empty() {
+                let found = self.nodes.iter().filter(|n| self.visible(n) && n.text.contains(&needle)).count();
+                ui.label(RichText::new(format!("Найдено: {found}")).color(DIM));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(format!("Взято очков: {}", self.used)).color(MID));
+            });
+        });
+        ui.add_space(6.0);
+
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x0c, 0x0c, 0x0e));
+
+        if !self.fitted {
+            self.fitted = true;
+            (self.center, self.zoom) = self.fit(rect, false);
+        }
+        if let Some(all) = fit_to {
+            self.target = Some(self.fit(rect, all));
+        }
+        if zoom_by != 1.0 {
+            self.target = Some((self.center, (self.zoom * zoom_by).clamp(0.012, 1.4)));
+        }
+        // Плавный переход к цели.
+        if let Some((c, z)) = self.target {
+            let k = 1.0 - (-ui.input(|i| i.stable_dt).min(0.05) / 0.09).exp();
+            self.center += (c - self.center) * k;
+            self.zoom *= (z / self.zoom).powf(k);
+            if (z / self.zoom).ln().abs() < 0.002 && ((c - self.center) * self.zoom).length() < 0.4 {
+                (self.center, self.zoom) = (c, z);
+                self.target = None;
+            }
+            ui.ctx().request_repaint();
+        }
+        if response.dragged() {
+            self.target = None;
+            self.center -= response.drag_delta() / self.zoom;
+        }
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p) && response.contains_pointer());
+        if let Some(p) = pointer {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+            let factor = (scroll * 0.004).exp() * pinch;
+            if factor != 1.0 {
+                self.target = None;
+                let before = self.to_world(rect, p);
+                self.zoom = (self.zoom * factor).clamp(0.012, 1.4);
+                self.center += before - self.to_world(rect, p);
+            }
+        }
+
+        let (zoom, center) = (self.zoom, self.center);
+        let to_screen = |w: Vec2| rect.center() + (w - center) * zoom;
+        let half = rect.size() / 2.0 / zoom + Vec2::splat(200.0);
+        let (view_min, view_max) = (center - half, center + half);
+        let needle = self.search.trim().to_lowercase();
+
+        // Узел под мышью: ближайший из тех, до которых мышь достаёт.
+        let hover = self.forced_hover.or_else(|| {
+            let p = pointer.filter(|_| !response.dragged())?;
+            let world = self.to_world(rect, p);
+            self.nodes
+                .iter()
+                .filter(|n| self.visible(n) && n.kind != NodeKind::ClassStart)
+                .map(|n| (n, ((n.pos - world).length() * zoom - (n.radius * zoom).max(7.0))))
+                .filter(|(_, d)| *d < 4.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(n, _)| n.id)
+        });
+        if hover != self.hover {
+            self.hover = hover;
+            self.preview = None;
+        }
+        if let Some(id) = self.hover {
+            if self.asked != Some(id) && self.preview.as_ref().map(|p| p.0) != Some(id) {
+                self.asked = Some(id);
+                wish.preview = Some(id);
+            }
+        }
+        let path: HashSet<u32> = match &self.preview {
+            Some((id, p)) if Some(*id) == self.hover => p.path.iter().copied().collect(),
+            _ => HashSet::new(),
+        };
+        let removing = self.preview.as_ref().is_some_and(|p| p.1.removing);
+        let path_color = if removing { WARN } else { UP };
+
+        // Связи: сначала обычные, поверх взятые и путь.
+        let base_w = (9.0 * zoom).max(1.0);
+        let lit_w = (16.0 * zoom).max(2.0);
+        let mut lit = Vec::new();
+        for e in &self.edges {
+            if e.max.x < view_min.x || e.min.x > view_max.x || e.max.y < view_min.y || e.min.y > view_max.y {
+                continue;
+            }
+            let (a, b) = (&self.nodes[e.a], &self.nodes[e.b]);
+            if !self.visible(a) {
+                continue;
+            }
+            let points: Vec<Pos2> = e.points.iter().map(|p| to_screen(*p)).collect();
+            let on_path = path.contains(&a.id) && (path.contains(&b.id) || self.taken.contains(&b.id))
+                || path.contains(&b.id) && self.taken.contains(&a.id);
+            if on_path {
+                lit.push((points, path_color));
+            } else if self.taken.contains(&a.id) && self.taken.contains(&b.id) {
+                lit.push((points, TAKEN));
+            } else {
+                painter.line(points, Stroke::new(base_w, EDGE));
+            }
+        }
+        for (points, color) in lit {
+            painter.line(points, Stroke::new(lit_w, color));
+        }
+
+        // Узлы.
+        for n in &self.nodes {
+            if n.pos.x < view_min.x || n.pos.x > view_max.x || n.pos.y < view_min.y || n.pos.y > view_max.y || !self.visible(n) {
+                continue;
+            }
+            let taken = self.taken.contains(&n.id);
+            let hovered = self.hover == Some(n.id);
+            let found = !needle.is_empty() && n.text.contains(&needle);
+            let on_path = path.contains(&n.id);
+            let min_px = match n.kind {
+                NodeKind::Normal => 1.6,
+                NodeKind::Notable => 3.4,
+                NodeKind::Keystone => 4.6,
+                _ => 3.0,
+            };
+            let lift = if taken || on_path || found { 1.5 } else { 1.0 };
+            let r = (n.radius * zoom).max(min_px * lift) * if hovered { 1.12 } else { 1.0 };
+            let p = to_screen(n.pos);
+            if n.kind == NodeKind::ClassStart {
+                painter.circle_stroke(p, r, Stroke::new((r * 0.12).max(1.0), if taken { TAKEN } else { NODE_RING }));
+                continue;
+            }
+            let ring = if on_path {
+                path_color
+            } else if taken {
+                INK
+            } else if found {
+                WARN
+            } else if hovered {
+                INK
+            } else {
+                NODE_RING
+            };
+            match n.icon.filter(|_| r >= 6.0) {
+                Some((sheet, uv)) => {
+                    painter.circle_filled(p, r, NODE_FILL);
+                    let tint = if taken || hovered || on_path { Color32::WHITE } else { Color32::from_gray(if found { 200 } else { 120 }) };
+                    painter.image(self.textures[sheet].id(), Rect::from_center_size(p, Vec2::splat(r * 2.0)), uv, tint);
+                    let w = if taken || on_path || found { (r * 0.14).clamp(1.5, 4.0) } else { (r * 0.08).clamp(1.0, 2.0) };
+                    painter.circle_stroke(p, r, Stroke::new(w, ring));
+                }
+                None => {
+                    let fill = if taken {
+                        TAKEN
+                    } else if on_path {
+                        path_color
+                    } else if found {
+                        WARN
+                    } else {
+                        NODE_RING
+                    };
+                    painter.circle_filled(p, r, fill);
+                    if hovered {
+                        painter.circle_stroke(p, r + 2.0, Stroke::new(1.5, INK));
+                    }
+                }
+            }
+        }
+
+        if response.clicked() {
+            if let Some(id) = self.hover {
+                wish.toggle = Some(id);
+            }
+        }
+        if let Some(i) = self.hover.and_then(|id| self.index.get(&id)) {
+            let n = &self.nodes[*i];
+            let anchor = to_screen(n.pos) + Vec2::new((n.radius * zoom).max(8.0) + 16.0, -20.0);
+            self.tooltip(ui.ctx(), rect, anchor, n);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        wish
+    }
+
+    fn to_world(&self, rect: Rect, p: Pos2) -> Vec2 {
+        self.center + (p - rect.center()) / self.zoom
+    }
+
+    fn tooltip(&self, ctx: &egui::Context, rect: Rect, anchor: Pos2, n: &Node) {
+        let width = 330.0;
+        // Если справа не помещается, показываем слева от узла.
+        let x = if anchor.x + width + 30.0 > rect.right() {
+            anchor.x - width - 2.0 * ((n.radius * self.zoom).max(8.0) + 16.0) - 28.0
+        } else {
+            anchor.x
+        };
+        let pos = Pos2::new(x.max(rect.left() + 8.0), anchor.y.clamp(rect.top() + 8.0, (rect.bottom() - 220.0).max(rect.top() + 8.0)));
+        egui::Area::new(egui::Id::unique("tree-tip")).order(egui::Order::Tooltip).fixed_pos(pos).interactable(false).fade_in(false).show(
+            ctx,
+            |ui| {
+                egui::Frame::new()
+                    .fill(TIP)
+                    .stroke(Stroke::new(1.0, TIP_LINE))
+                    .corner_radius(10)
+                    .inner_margin(egui::Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        ui.label(RichText::new(&n.name).size(17.0).variation("wght", 500.0));
+                        let kind = match n.kind {
+                            NodeKind::Normal => "Обычный узел",
+                            NodeKind::Notable => "Значимый узел",
+                            NodeKind::Keystone => "Ключевой узел",
+                            NodeKind::Socket => "Гнездо самоцвета",
+                            NodeKind::Mastery => "Мастерство",
+                            NodeKind::ClassStart | NodeKind::AscendClassStart => "Начало",
+                        };
+                        ui.label(RichText::new(kind).size(13.0).color(DIM));
+                        ui.add_space(4.0);
+                        for line in &n.stats {
+                            ui.label(RichText::new(line).color(MID));
+                        }
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(2.0);
+                        match &self.preview {
+                            Some((id, p)) if *id == n.id => {
+                                let cost = p.path.len();
+                                if cost == 0 {
+                                    ui.label(RichText::new("Сюда пока нет пути от взятых узлов.").color(DIM));
+                                    return;
+                                }
+                                let (verb, alone) = if p.removing {
+                                    ("Вернёт", "Клик уберёт узел.")
+                                } else {
+                                    ("Займёт", "Клик возьмёт узел.")
+                                };
+                                let with_path = if p.removing {
+                                    "Клик уберёт его и всё, что от него зависит."
+                                } else {
+                                    "Клик возьмёт его вместе с путём."
+                                };
+                                ui.label(
+                                    RichText::new(format!("{verb} {}. {}", points(cost), if cost > 1 { with_path } else { alone }))
+                                        .color(DIM),
+                                );
+                                let lines = changes(p);
+                                if lines.is_empty() {
+                                    ui.label(RichText::new("Урон и запас от этого не изменятся.").color(DIM));
+                                }
+                                for (text, good) in lines {
+                                    ui.label(RichText::new(text).color(if good { UP } else { WARN }));
+                                }
+                            }
+                            _ => {
+                                ui.label(RichText::new("Считаю, что это даст…").color(DIM));
+                            }
+                        }
+                    });
+            },
+        );
+    }
+}
+
+fn points(n: usize) -> String {
+    let word = match (n % 10, n % 100) {
+        (1, x) if x != 11 => "очко",
+        (2..=4, x) if !(12..=14).contains(&x) => "очка",
+        _ => "очков",
+    };
+    format!("{n} {word}")
+}
+
+/// Строки вида «+37,9% урона в секунду». Второе значение говорит, к лучшему ли изменение.
+fn changes(p: &NodePreview) -> Vec<(String, bool)> {
+    // Название, как показывать: в процентах от прежнего значения или разницей.
+    const SHOWN: &[(&str, &str, bool, &str)] = &[
+        ("CombinedDPS", "урона в секунду", true, ""),
+        ("Speed", "ударов в секунду", true, ""),
+        ("CritChance", "к шансу крита", false, "%"),
+        ("Life", "здоровья", true, ""),
+        ("EnergyShield", "энергощита", true, ""),
+        ("Mana", "маны", true, ""),
+        ("Spirit", "духа", false, ""),
+        ("Armour", "брони", true, ""),
+        ("Evasion", "уклонения", true, ""),
+        ("FireResist", "к сопротивлению огню", false, "%"),
+        ("ColdResist", "к сопротивлению холоду", false, "%"),
+        ("LightningResist", "к сопротивлению молнии", false, "%"),
+        ("ChaosResist", "к сопротивлению хаосу", false, "%"),
+        ("Str", "силы", false, ""),
+        ("Dex", "ловкости", false, ""),
+        ("Int", "интеллекта", false, ""),
+    ];
+    let mut out = Vec::new();
+    for (key, label, percent, unit) in SHOWN {
+        let Some(c) = p.changes.iter().find(|c| c.key == *key) else { continue };
+        let diff = c.after - c.before;
+        let sign = if diff > 0.0 { "+" } else { "" };
+        let text = if *percent && c.before.abs() > 1e-9 {
+            format!("{sign}{}% {label}", num(diff / c.before * 100.0, 1))
+        } else {
+            format!("{sign}{}{unit} {label}", num(diff, if diff.fract().abs() < 1e-9 { 0 } else { 1 }))
+        };
+        out.push((text, diff > 0.0));
+    }
+    out
+}
+
+fn build_edges(tree: &Tree, nodes: &[Node], index: &HashMap<u32, usize>) -> Vec<Edge> {
+    let mut seen = HashSet::new();
+    let mut edges = Vec::new();
+    for e in &tree.edges {
+        let (Some(&a), Some(&b)) = (index.get(&e.a), index.get(&e.b)) else { continue };
+        if !seen.insert((a.min(b), a.max(b))) {
+            continue;
+        }
+        let (pa, pb) = (nodes[a].pos, nodes[b].pos);
+        let mut points = vec![pa];
+        if let (Some(cx), Some(cy), Some(_)) = (e.cx, e.cy, e.r) {
+            // Дуга по меньшей стороне окружности, как рисует PoB.
+            let c = Vec2::new(cx, cy);
+            let (a0, a1) = ((pa - c).angle(), (pb - c).angle());
+            let mut sweep = a1 - a0;
+            if sweep > std::f32::consts::PI {
+                sweep -= std::f32::consts::TAU;
+            } else if sweep < -std::f32::consts::PI {
+                sweep += std::f32::consts::TAU;
+            }
+            let steps = (sweep.abs() / 0.1).ceil().max(1.0) as usize;
+            let (ra, rb) = ((pa - c).length(), (pb - c).length());
+            for i in 1..steps {
+                let t = i as f32 / steps as f32;
+                points.push(c + Vec2::angled(a0 + sweep * t) * (ra + (rb - ra) * t));
+            }
+        }
+        points.push(pb);
+        let min = points.iter().fold(Vec2::splat(f32::MAX), |m, p| m.min(*p));
+        let max = points.iter().fold(Vec2::splat(f32::MIN), |m, p| m.max(*p));
+        edges.push(Edge { a, b, points, min, max });
+    }
+    edges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use exile_lens_engine::StatChange;
+
+    #[test]
+    fn points_are_declined() {
+        assert_eq!(points(1), "1 очко");
+        assert_eq!(points(3), "3 очка");
+        assert_eq!(points(8), "8 очков");
+        assert_eq!(points(11), "11 очков");
+        assert_eq!(points(21), "21 очко");
+    }
+
+    #[test]
+    fn changes_read_as_text() {
+        let c = |key: &str, before: f64, after: f64| StatChange { key: key.into(), before, after };
+        let p = NodePreview {
+            path: vec![1],
+            removing: false,
+            changes: vec![c("CombinedDPS", 100.0, 137.9), c("Int", 15.0, 25.0), c("FireResist", -60.0, -75.0), c("TotalDPS", 1.0, 2.0)],
+        };
+        let lines = changes(&p);
+        assert_eq!(lines[0], ("+37,9% урона в секунду".to_string(), true));
+        assert_eq!(lines[1], ("−15% к сопротивлению огню".to_string(), false));
+        assert_eq!(lines[2], ("+10 интеллекта".to_string(), true));
+        assert_eq!(lines.len(), 3, "TotalDPS повторяет CombinedDPS и не показывается");
+    }
+}
