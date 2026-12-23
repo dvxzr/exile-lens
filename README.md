@@ -6,6 +6,11 @@ An open-source alternative to Path of Building: faster and easier to read.
 
 ## What works today
 
+- A start screen on the first launch: paste a build code, start a new build, open the example or
+  one of your saved builds.
+- One menu behind the build name holds everything done with the build as a whole (my builds, new
+  build, open a code, level and ascendancy, notes, sharing, all numbers); the search field with
+  Ctrl+K finds everything else.
 - The Path of Building 2 engine runs inside the app, so the numbers match the original.
 - Import and export of PoB2 build codes.
 - A build from scratch: pick a class, an ascendancy and a level and start with an empty character.
@@ -135,6 +140,7 @@ and after `cargo clean`.
 | `--notes`, `--notes-text <text>` | for a screenshot: open the notes, write this text into the build first |
 | `--replace-demo` | for checks: after the first change ask to open the example, which brings up the unsaved-changes question |
 | `--new-build <class:ascendancy:level>`, `--new-build-window`, `--character` | for checks: start an empty build by numbers (for example `10:2:70`), open the new build window, open the character window |
+| `--home`, `--menu` | for a screenshot: show the start screen, open the build menu |
 | `--builds-dir <folder>`, `--builds`, `--save-as <name>` | for checks: keep saved builds in this folder, open My builds, save the build under a name |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |

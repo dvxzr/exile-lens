@@ -100,6 +100,8 @@ fn main() -> Result<()> {
                 start.builds_dir = Some(std::path::absolute(PathBuf::from(dir))?);
             }
             "--builds" => start.builds = true,
+            "--home" => start.home = true,
+            "--menu" => start.menu = true,
             "--character" => start.character = Some(false),
             "--new-build-window" => start.character = Some(true),
             "--new-build" => {

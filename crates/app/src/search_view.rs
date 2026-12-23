@@ -128,7 +128,7 @@ impl SearchView {
             (Tab::Damage, "tab.damage"),
             (Tab::Conditions, "tab.conditions"),
             (Tab::Compare, "tab.compare"),
-            (Tab::Numbers, "tab.numbers"),
+            (Tab::Numbers, "menu.numbers"),
         ] {
             if let Some(rank) = rank(tr.t(name), "", &words) {
                 out.push(Entry { title: tr.t(name).to_owned(), sub: String::new(), group: "search.g_screen", hit: Hit::Tab(tab), rank });

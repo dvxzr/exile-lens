@@ -66,6 +66,10 @@ pub struct Start {
     pub builds_dir: Option<PathBuf>,
     /// Открыть окно «Мои билды».
     pub builds: bool,
+    /// Показать стартовый экран.
+    pub home: bool,
+    /// Открыть меню билда в шапке.
+    pub menu: bool,
     /// Открыть окно персонажа: `true` для нового билда.
     pub character: Option<bool>,
     /// Начать новый билд: класс, восхождение, уровень.
@@ -237,6 +241,12 @@ struct App {
     error: Option<Failure>,
     tr: Tr,
     import_open: bool,
+    /// Показан стартовый экран.
+    home: bool,
+    /// Уйти со стартового экрана, когда выбранный билд загрузится.
+    leave_home: bool,
+    home_builds: Vec<Saved>,
+    start_menu: bool,
     code: String,
     filter: String,
     shot: Option<Shot>,
@@ -265,6 +275,9 @@ impl App {
         // Без кода в запуске открывается билд, с которым работали в прошлый раз.
         let last = library.as_ref().filter(|_| start.code.is_none()).and_then(|l| l.get(&l.last()?));
         let next_saved = last.as_ref().map(|b| Some(b.id.clone()));
+        // Первый запуск без кода и без сохранённых билдов начинается со стартового экрана.
+        let home = start.home || (start.screenshot.is_none() && start.code.is_none() && last.is_none());
+        let home_builds = library.as_ref().filter(|_| home).map(Library::list).unwrap_or_default();
         worker.send(match (start.code, last) {
             (Some(code), _) => Cmd::LoadCode(code),
             (None, Some(build)) => Cmd::LoadNamed(build.code, build.name),
@@ -363,6 +376,10 @@ impl App {
             error: None,
             tr: Tr::new(start.lang.unwrap_or_else(saved_lang)),
             import_open: false,
+            home,
+            leave_home: false,
+            home_builds,
+            start_menu: start.menu,
             code: String::new(),
             filter: String::new(),
             shot: start.screenshot.map(|path| Shot { path, frames_ready: 0, asked: false, done: Arc::new(AtomicBool::new(false)) }),
@@ -380,6 +397,9 @@ impl App {
                     match demo {
                         // Загружен другой билд: старое дерево больше не подходит, новое придёт следом.
                         Some(is_demo) => {
+                            if std::mem::take(&mut self.leave_home) {
+                                self.home = false;
+                            }
                             if let Some(next) = self.next_saved.take() {
                                 self.dirty = false;
                                 self.saved_id = next;
@@ -544,6 +564,7 @@ impl App {
                 Reply::Failed(e) => {
                     self.busy = false;
                     self.error = Some(e);
+                    self.leave_home = false;
                     self.save_pending = None;
                     // Сохранённый билд не открылся при запуске: показываем пример, ошибка остаётся на экране.
                     if self.next_saved.take().flatten().is_some() && self.build.is_none() {
@@ -613,7 +634,8 @@ impl App {
             && !self.start_replace_demo
             && self.start_new_build.is_none()
             && self.start_character.is_none()
-            && self.character.settled();
+            && self.character.settled()
+            && !self.start_menu;
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -666,19 +688,29 @@ impl eframe::App for App {
             .show_separator_line(true)
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 0)))
             .show(ui, |ui| self.top(ui));
-        if self.viewing.is_some() {
+        if self.viewing.is_some() && !self.home {
             egui::Panel::top("viewing")
                 .exact_size(48.0)
                 .show_separator_line(true)
                 .frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(24, 0)))
                 .show(ui, |ui| self.view_bar(ui));
         }
-        egui::Panel::left("stats")
-            .exact_size(300.0)
-            .resizable(false)
-            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(22, 18)))
-            .show(ui, |ui| self.side(ui));
-        egui::CentralPanel::default().frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22))).show(ui, |ui| self.center(ui));
+        if self.home {
+            // Стартовый экран занимает всё окно: показателей билда на нём нет.
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22)))
+                .show(ui, |ui| self.home_screen(ui));
+        } else {
+            egui::Panel::left("stats")
+                .exact_size(300.0)
+                .resizable(false)
+                .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(22, 18)))
+                .show(ui, |ui| self.side(ui));
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(26, 22)))
+                .show(ui, |ui| self.center(ui));
+        }
+        self.import_window(&ctx);
         self.tree_window(&ctx);
         self.search_window(&ctx);
         self.share_window(&ctx);
@@ -1087,7 +1119,7 @@ impl App {
     }
 
     fn top(&mut self, ui: &mut egui::Ui) {
-        // Для какой ширины окна и языка решено, помещается ли название программы.
+        // Для какой ширины окна и языка решено, что помещается в шапку.
         let key = (ui.available_width().round() as i32, self.tr.lang);
         if self.header_key != Some(key) {
             self.header_key = Some(key);
@@ -1095,53 +1127,91 @@ impl App {
             self.short_import = false;
             self.narrow_name = false;
         }
-        let mut open_library = false;
+        let mut picked: Option<MenuItem> = None;
         let mut tabs_end = 0.0_f32;
         let mut controls_start = f32::MAX;
         ui.horizontal_centered(|ui| {
-            if !self.hide_brand {
+            if !self.hide_brand || self.home {
                 ui.label(RichText::new("Exile Lens").family(display()).size(19.0).variation("wght", 500.0));
                 ui.add_space(18.0);
             }
+            if self.home {
+                // На стартовом экране в шапке только язык: билда ещё нет.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.language(ui));
+                return;
+            }
             match &self.build {
                 Some((s, demo)) => {
-                    let (name, _) = build_title(&self.tr, s, *demo);
-                    let name = name.as_str();
+                    let (name, class_line) = build_title(&self.tr, s, *demo);
                     let unsaved = !*demo && self.saved_id.is_none() && self.viewing.is_none() && self.library.is_some();
                     let narrow = self.narrow_name;
-                    let block = ui.vertical(|ui| {
-                        if narrow {
-                            ui.set_max_width(170.0);
-                        }
-                        ui.add_space(12.0);
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.add(egui::Label::new(RichText::new(name).variation("wght", 500.0)).truncate());
-                        let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
-                            self.tr.name(&s.class).to_owned()
-                        } else {
-                            format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
-                        };
-                        let line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.add(egui::Label::new(RichText::new(line).size(13.0).color(DIM)).truncate());
-                            if unsaved {
-                                ui.label(RichText::new(self.tr.t("lib.unsaved")).size(13.0).color(WARN));
+                    // Имя билда это кнопка меню: всё, что делается с билдом целиком, лежит в нём.
+                    let block = ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.vertical(|ui| {
+                            if narrow {
+                                ui.set_max_width(170.0);
                             }
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.add(egui::Label::new(RichText::new(&name).variation("wght", 500.0)).truncate().selectable(false));
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.add(egui::Label::new(RichText::new(&class_line).size(13.0).color(DIM)).truncate().selectable(false));
+                                if unsaved {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(self.tr.t("lib.unsaved")).size(13.0).color(WARN)).selectable(false),
+                                    );
+                                }
+                            });
                         });
+                        let (mark, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                        let c = mark.center();
+                        let points = vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)];
+                        ui.painter().add(egui::Shape::convex_polygon(points, MID, Stroke::NONE));
                     });
-                    // Нажатие на имя билда открывает «Мои билды».
-                    let click = ui.interact(block.response.rect, egui::Id::unique("build-name"), egui::Sense::click());
-                    if click.on_hover_text(self.tr.t("lib.title")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        open_library = true;
+                    let rect = block.response.rect.expand2(egui::vec2(8.0, 0.0));
+                    let click = ui
+                        .interact(rect, egui::Id::unique("build-menu"), egui::Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if click.hovered() {
+                        ui.painter().rect_filled(
+                            rect.shrink2(egui::vec2(0.0, 8.0)),
+                            8.0,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                        );
                     }
+                    if std::mem::take(&mut self.start_menu) {
+                        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&click));
+                    }
+                    let has_notes = !s.notes.trim().is_empty();
+                    let tr = &self.tr;
+                    let menu = egui::Popup::menu(&click).gap(4.0).width(260.0).layout(egui::Layout::top_down_justified(egui::Align::Min));
+                    menu.show(|ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(12.0, 7.0);
+                        // Строка меню во всю ширину, с подсветкой под мышью.
+                        let mut item = |ui: &mut egui::Ui, key: &str, what: MenuItem| {
+                            if ui.selectable_label(false, tr.t(key)).clicked() {
+                                picked = Some(what);
+                            }
+                        };
+                        item(ui, "lib.title", MenuItem::Library);
+                        item(ui, "char.new", MenuItem::New);
+                        item(ui, "import.open", MenuItem::Code);
+                        ui.separator();
+                        item(ui, "menu.character", MenuItem::Character);
+                        item(ui, if has_notes { "menu.notes_filled" } else { "notes.title" }, MenuItem::Notes);
+                        item(ui, "share.title", MenuItem::Share);
+                        item(ui, "menu.numbers", MenuItem::Numbers);
+                        ui.separator();
+                        item(ui, "menu.home", MenuItem::Home);
+                    });
                 }
                 None if self.error.is_none() => {
                     ui.label(RichText::new(self.tr.t("app.starting")).color(DIM));
                 }
                 None => {}
             }
-            ui.add_space(26.0);
+            ui.add_space(22.0);
             for (tab, key) in [
                 (Tab::Overview, "tab.overview"),
                 (Tab::Tree, "tab.tree"),
@@ -1150,7 +1220,6 @@ impl App {
                 (Tab::Damage, "tab.damage"),
                 (Tab::Conditions, "tab.conditions"),
                 (Tab::Compare, "tab.compare"),
-                (Tab::Numbers, "tab.numbers"),
             ] {
                 let title = self.tr.t(key);
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
@@ -1166,23 +1235,7 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut chosen = self.tr.lang;
-                // В шапке язык стоит коротким кодом, полные названия видны в списке.
-                egui::ComboBox::from_id_salt("lang").selected_text(chosen.code().to_uppercase()).width(48.0).show_ui(ui, |ui| {
-                    for lang in Lang::ALL {
-                        ui.selectable_value(&mut chosen, lang, lang.native());
-                    }
-                });
-                if chosen != self.tr.lang {
-                    self.tr = Tr::new(chosen);
-                    save_lang(chosen);
-                }
-                let open_label = if self.short_import { "import.short" } else { "import.open" };
-                let label = self.tr.t(if self.import_open { "import.close" } else { open_label });
-                if ui.button(label).on_hover_text(self.tr.t("import.open")).clicked() {
-                    self.import_open = !self.import_open;
-                }
-                // Шаг назад и шаг вперёд стоят значками: надписи в длинных языках не помещаются в шапку.
+                self.language(ui);
                 if self.build.is_some() {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let hint = match self.redo {
@@ -1207,14 +1260,9 @@ impl App {
                         self.busy = true;
                         self.worker.send(Cmd::Undo);
                     }
-                    let has_notes = self.build.as_ref().is_some_and(|b| !b.0.notes.trim().is_empty());
-                    if notes_button(ui, self.tr.t("notes.title"), has_notes) {
-                        self.open_notes();
-                    }
-                    if share_button(ui, self.tr.t("share.title")) {
-                        self.share.show();
-                    }
-                    if search_button(ui, &format!("{} (Ctrl+K)", self.tr.t("search.open"))) {
+                    ui.add_space(6.0);
+                    // Поиск стоит полем с подписью: по нему находится всё остальное. В тесноте остаётся лупа.
+                    if search_field(ui, self.tr.t("search.open"), self.short_import) {
                         self.search.show("");
                     }
                     ui.spacing_mut().item_spacing.x = 10.0;
@@ -1225,12 +1273,20 @@ impl App {
                 controls_start = ui.min_rect().left();
             });
         });
-        if open_library {
-            self.open_library();
+        match picked {
+            Some(MenuItem::Library) => self.open_library(),
+            Some(MenuItem::New) => self.character.show(true),
+            Some(MenuItem::Code) => self.import_open = true,
+            Some(MenuItem::Character) => self.character.show(false),
+            Some(MenuItem::Notes) => self.open_notes(),
+            Some(MenuItem::Share) => self.share.show(),
+            Some(MenuItem::Numbers) => self.tab = Tab::Numbers,
+            Some(MenuItem::Home) => self.go_home(),
+            None => {}
         }
-        // Вкладки доехали до кнопок справа: в следующем кадре шапка рисуется без названия программы.
+        // Вкладки доехали до кнопок справа: шапка ужимается по шагам.
         if tabs_end + 10.0 > controls_start && !self.narrow_name {
-            // Сначала уходит название программы, потом укорачивается подпись кнопки, потом обрезается имя билда.
+            // Сначала уходит название программы, потом поиск сжимается до лупы, потом обрезается имя билда.
             if self.short_import {
                 self.narrow_name = true;
             }
@@ -1239,6 +1295,168 @@ impl App {
             }
             self.hide_brand = true;
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// Выбор языка. В шапке язык стоит коротким кодом, полные названия видны в списке.
+    fn language(&mut self, ui: &mut egui::Ui) {
+        let mut chosen = self.tr.lang;
+        egui::ComboBox::from_id_salt("lang").selected_text(chosen.code().to_uppercase()).width(48.0).show_ui(ui, |ui| {
+            for lang in Lang::ALL {
+                ui.selectable_value(&mut chosen, lang, lang.native());
+            }
+        });
+        if chosen != self.tr.lang {
+            self.tr = Tr::new(chosen);
+            save_lang(chosen);
+        }
+    }
+
+    /// Возвращает на стартовый экран. Открытый билд остаётся загруженным.
+    fn go_home(&mut self) {
+        self.home = true;
+        self.home_builds = self.library.as_ref().map(Library::list).unwrap_or_default();
+    }
+
+    /// Стартовый экран: с чего начать. Код билда, новый билд, пример и свои сохранённые билды.
+    fn home_screen(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut action: Option<Replace> = None;
+        let mut view_only = false;
+        let mut new_build = false;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let width = ui.available_width().min(760.0);
+            let side = ((ui.available_width() - width) / 2.0).max(0.0);
+            ui.horizontal(|ui| {
+                ui.add_space(side);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.add_space(26.0);
+                    ui.label(RichText::new(self.tr.t("home.title")).family(display()).size(32.0).variation("wght", 500.0));
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(self.tr.t("home.points")).size(15.0).color(MID));
+                    ui.add_space(18.0);
+                    if let Some(e) = &self.error {
+                        let text = match e.key {
+                            Some(key) => self.tr.t(key).to_owned(),
+                            None => self.tr.f("err.other", &[("detail", &e.detail)]),
+                        };
+                        ui.label(RichText::new(text).color(WARN));
+                        ui.add_space(8.0);
+                    }
+                    let card = Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(12).inner_margin(Margin::same(18));
+                    card.show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(self.tr.t("home.code_title")).size(17.0).variation("wght", 500.0));
+                        ui.label(RichText::new(self.tr.t("import.hint")).size(13.0).color(DIM));
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.code)
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(self.tr.t("import.placeholder")),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let ready = !self.code.trim().is_empty() && !self.busy && self.build.is_some();
+                            if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked() {
+                                action = Some(Replace::Code(self.code.clone()));
+                            }
+                            if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
+                                view_only = true;
+                            }
+                        });
+                    });
+                    ui.add_space(12.0);
+                    ui.columns(2, |cols| {
+                        let ready = !self.busy && self.build.is_some();
+                        for (col, title, text, button) in [
+                            (0, "char.new", "home.new_desc", "home.new_go"),
+                            (1, "home.example_title", "home.example_desc", "home.example_go"),
+                        ] {
+                            card.show(&mut cols[col], |ui| {
+                                ui.set_width(ui.available_width());
+                                // Колонки растягивают содержимое по ширине: внутри карточки оно стоит слева.
+                                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.label(RichText::new(self.tr.t(title)).size(17.0).variation("wght", 500.0));
+                                    ui.add(egui::Label::new(RichText::new(self.tr.t(text)).size(13.0).color(DIM)).wrap());
+                                    ui.add_space(8.0);
+                                    if ui.add_enabled(ready, egui::Button::new(self.tr.t(button))).clicked() {
+                                        if col == 0 {
+                                            new_build = true;
+                                        } else {
+                                            action = Some(Replace::Demo);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+                    if !self.home_builds.is_empty() {
+                        ui.add_space(22.0);
+                        ui.label(RichText::new(self.tr.t("lib.title")).size(17.0).variation("wght", 500.0));
+                        ui.add_space(4.0);
+                        for build in &self.home_builds {
+                            let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.0), egui::Sense::click());
+                            if response.hovered() {
+                                ui.painter().rect_filled(rect, 8.0, Color32::from_rgb(0x16, 0x16, 0x18));
+                            }
+                            let class = if build.ascendancy.is_empty() || build.ascendancy == "None" {
+                                self.tr.name(&build.class).to_owned()
+                            } else {
+                                format!("{}, {}", self.tr.name(&build.ascendancy), self.tr.name(&build.class))
+                            };
+                            let mut line = self.tr.f("app.level", &[("class", &class), ("level", &build.level.to_string())]);
+                            if !build.skill.is_empty() {
+                                line = format!("{line} · {} · {}", self.tr.name(&build.skill), self.tr.num(build.dps, 0));
+                            }
+                            let painter = ui.painter_at(rect);
+                            let left = rect.left() + 12.0;
+                            painter.text(
+                                egui::pos2(left, rect.top() + 16.0),
+                                egui::Align2::LEFT_CENTER,
+                                &build.name,
+                                egui::FontId::proportional(15.5),
+                                INK,
+                            );
+                            painter.text(
+                                egui::pos2(left, rect.top() + 35.0),
+                                egui::Align2::LEFT_CENTER,
+                                line,
+                                egui::FontId::proportional(13.0),
+                                DIM,
+                            );
+                            painter.text(
+                                rect.right_center() - egui::vec2(12.0, 0.0),
+                                egui::Align2::RIGHT_CENTER,
+                                self.tr.t("lib.open"),
+                                egui::FontId::proportional(13.0),
+                                MID,
+                            );
+                            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !self.busy {
+                                action = Some(Replace::Saved(build.id.clone()));
+                            }
+                            let line = egui::Rect::from_min_max(
+                                egui::pos2(rect.left(), rect.bottom()),
+                                egui::pos2(rect.right(), rect.bottom() + 1.0),
+                            );
+                            ui.painter().rect_filled(line, 0.0, LINE);
+                        }
+                    }
+                    ui.add_space(24.0);
+                });
+            });
+        });
+        if let Some(action) = action {
+            self.leave_home = true;
+            self.replace(&ctx, action);
+        }
+        if view_only {
+            self.leave_home = true;
+            self.view(self.code.clone());
+        }
+        if new_build {
+            self.character.show(true);
         }
     }
 
@@ -1341,10 +1559,6 @@ impl App {
     }
 
     fn center(&mut self, ui: &mut egui::Ui) {
-        if self.import_open {
-            self.import(ui);
-            ui.add_space(14.0);
-        }
         if let Some(e) = &self.error {
             let text = match e.key {
                 Some(key) => self.tr.t(key).to_owned(),
@@ -1530,36 +1744,57 @@ impl App {
         });
     }
 
-    fn import(&mut self, ui: &mut egui::Ui) {
-        Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
-            ui.label(RichText::new(self.tr.t("import.title")).variation("wght", 500.0));
+    /// Окно «Открыть код билда».
+    fn import_window(&mut self, ctx: &egui::Context) {
+        if !self.import_open {
+            return;
+        }
+        let frame = Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(14).inner_margin(Margin::same(18));
+        let mut close = false;
+        let mut load = false;
+        let mut view = false;
+        let modal = egui::Modal::new(egui::Id::unique("import")).frame(frame).show(ctx, |ui| {
+            ui.set_width(620.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(self.tr.t("import.open")).family(display()).size(19.0).variation("wght", 500.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(self.tr.t("import.close")).clicked() {
+                        close = true;
+                    }
+                });
+            });
             ui.label(RichText::new(self.tr.t("import.hint")).size(13.0).color(DIM));
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.add(
                 egui::TextEdit::multiline(&mut self.code)
-                    .desired_rows(3)
+                    .desired_rows(4)
                     .desired_width(f32::INFINITY)
                     .hint_text(self.tr.t("import.placeholder")),
             );
-            ui.add_space(4.0);
+            if let Some(e) = &self.error {
+                let text = match e.key {
+                    Some(key) => self.tr.t(key).to_owned(),
+                    None => self.tr.f("err.other", &[("detail", &e.detail)]),
+                };
+                ui.label(RichText::new(text).size(13.0).color(WARN));
+            }
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let ready = !self.code.trim().is_empty() && !self.busy;
-                if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked() {
-                    let ctx = ui.ctx().clone();
-                    self.replace(&ctx, Replace::Code(self.code.clone()));
-                }
-                if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
-                    self.view(self.code.clone());
-                }
-                if ui.button(self.tr.t("char.new")).clicked() && !self.busy {
-                    self.character.show(true);
-                }
-                if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
-                    let ctx = ui.ctx().clone();
-                    self.replace(&ctx, Replace::Demo);
-                }
+                load = ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked();
+                view = ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked();
             });
+            ui.add_space(2.0);
+            ui.label(RichText::new(self.tr.t("import.view_note")).size(13.0).color(DIM));
         });
+        if load {
+            self.replace(ctx, Replace::Code(self.code.clone()));
+        } else if view {
+            self.import_open = false;
+            self.view(self.code.clone());
+        } else if close || modal.should_close() {
+            self.import_open = false;
+        }
     }
 }
 
@@ -1582,45 +1817,40 @@ fn build_title(tr: &Tr, s: &Summary, demo: bool) -> (String, String) {
     (name.to_owned(), tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]))
 }
 
-/// Кнопка «Поделиться»: лоток со стрелкой вверх. Возвращает, нажата ли она.
-fn share_button(ui: &mut egui::Ui, hint: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-    let response = response.on_hover_text(hint);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
-    let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
-    }
-    let stroke = Stroke::new(1.6, if response.hovered() { INK } else { MID });
-    let c = rect.center();
-    let at = |x: f32, y: f32| c + egui::vec2(x, y);
-    painter.line_segment([at(0.0, -7.0), at(0.0, 2.5)], stroke);
-    painter.line_segment([at(-3.6, -3.4), at(0.0, -7.0)], stroke);
-    painter.line_segment([at(3.6, -3.4), at(0.0, -7.0)], stroke);
-    painter.add(egui::Shape::line(vec![at(-6.0, 0.5), at(-6.0, 6.5), at(6.0, 6.5), at(6.0, 0.5)], stroke));
-    response.clicked()
+/// Пункты меню билда.
+enum MenuItem {
+    Library,
+    New,
+    Code,
+    Character,
+    Notes,
+    Share,
+    Numbers,
+    Home,
 }
 
-/// Кнопка заметок: лист со строчками. Точка в углу значит, что заметки есть. Возвращает, нажата ли она.
-fn notes_button(ui: &mut egui::Ui, hint: &str, filled: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-    let response = response.on_hover_text(hint);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+/// Поле поиска в шапке: лупа, подпись и сочетание клавиш. В тесноте остаётся одна лупа. Возвращает нажатие.
+fn search_field(ui: &mut egui::Ui, label: &str, compact: bool) -> bool {
+    if compact {
+        return search_button(ui, &format!("{label} (Ctrl+K)"));
+    }
+    let font = egui::FontId::proportional(14.0);
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), DIM);
+    let keys = ui.painter().layout_no_wrap("Ctrl+K".to_owned(), egui::FontId::proportional(12.0), Color32::from_rgb(0x6a, 0x6a, 0x66));
+    let width = 34.0 + text.size().x + 22.0 + keys.size().x + 12.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
-    }
-    let stroke = Stroke::new(1.6, if response.hovered() { INK } else { MID });
-    let sheet = egui::Rect::from_center_size(rect.center(), egui::vec2(12.0, 15.0));
-    painter.rect_stroke(sheet, 2.0, stroke, egui::StrokeKind::Middle);
-    for y in [-3.0, 0.5, 4.0] {
-        let line = Stroke::new(1.2, stroke.color);
-        painter.line_segment([rect.center() + egui::vec2(-3.0, y), rect.center() + egui::vec2(3.0, y)], line);
-    }
-    if filled {
-        painter.circle_filled(rect.center() + egui::vec2(8.5, -8.5), 3.0, WARN);
-    }
-    response.clicked()
+    let hovered = response.hovered();
+    painter.rect_filled(rect, 8.0, if hovered { Color32::from_rgb(0x22, 0x22, 0x24) } else { FIELD });
+    painter.rect_stroke(rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let stroke = Stroke::new(1.5, if hovered { INK } else { MID });
+    let center = egui::pos2(rect.left() + 16.0, rect.center().y - 1.0);
+    painter.circle_stroke(center, 4.6, stroke);
+    painter.line_segment([center + egui::vec2(3.4, 3.4), center + egui::vec2(7.0, 7.0)], stroke);
+    painter.galley(egui::pos2(rect.left() + 34.0, rect.center().y - text.size().y / 2.0), text, DIM);
+    painter.galley(egui::pos2(rect.right() - 12.0 - keys.size().x, rect.center().y - keys.size().y / 2.0), keys, DIM);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Кнопка с лупой: открывает общий поиск. Возвращает, нажата ли она.
