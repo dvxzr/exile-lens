@@ -8,6 +8,7 @@ use anyhow::{anyhow, Result};
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::Summary;
 
+use crate::art::Art;
 use crate::compare_view::CompareView;
 use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
@@ -116,6 +117,7 @@ fn setup(ctx: &egui::Context) {
 
 struct App {
     worker: Worker,
+    art: Art,
     build: Option<(Summary, bool)>,
     tree_state: exile_lens_engine::TreeState,
     tree: Option<TreeView>,
@@ -151,9 +153,12 @@ impl App {
         setup(ctx);
         let wake = ctx.clone();
         let worker = Worker::spawn(paths::pob_root(), paths::user_dir(), move || wake.request_repaint());
+        let art_wake = ctx.clone();
+        let art = Art::new(move || art_wake.request_repaint());
         worker.send(start.code.map_or(Cmd::Demo, Cmd::LoadCode));
         App {
             worker,
+            art,
             build: None,
             tree_state: Default::default(),
             tree: None,
@@ -306,6 +311,8 @@ impl App {
             Tab::Overview => !self.busy && self.overview.settled(),
             Tab::Numbers => true,
         };
+        // Картинки ещё скачиваются: для снимка ждём и их.
+        let tree_ready = tree_ready && !self.art.busy();
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -334,6 +341,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        self.art.poll(&ctx);
         if self.build.is_some() && !self.busy && self.overview.wants_load() {
             self.worker.send(Cmd::Overview);
         }
@@ -576,7 +584,7 @@ impl App {
             return;
         }
         if self.tab == Tab::Compare {
-            let wish = self.compare.ui(ui, &self.tr, self.busy);
+            let wish = self.compare.ui(ui, &self.tr, &mut self.art, self.busy);
             if let Some(code) = wish.compare {
                 self.error = None;
                 self.worker.send(Cmd::Compare(code));
@@ -594,7 +602,7 @@ impl App {
             return;
         }
         if self.tab == Tab::Items {
-            let wish = self.items.ui(ui, &self.tr, self.busy);
+            let wish = self.items.ui(ui, &self.tr, &mut self.art, self.busy);
             if let Some(slot) = wish.craft.bases {
                 self.worker.send(Cmd::CraftBases(slot));
             }
@@ -638,7 +646,7 @@ impl App {
                 format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
             };
             let class_line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
-            let wish = self.overview.ui(ui, &self.tr, &name, &class_line, self.busy);
+            let wish = self.overview.ui(ui, &self.tr, &mut self.art, &name, &class_line, self.busy);
             match wish.go {
                 Some(Go::Slot(slot)) => {
                     self.items.select(slot);

@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
 
+use crate::art::Art;
 use crate::craft_view::{self, CraftPanel};
 use crate::gains::changes;
 use crate::i18n::Tr;
@@ -136,7 +137,7 @@ impl ItemsView {
         self.slots.is_some() && self.detail.is_some() && (!self.trial_asked || self.trial.is_some()) && !self.try_now && !self.show_trial
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, busy: bool) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, busy: bool) -> Wish {
         let mut wish = Wish::default();
         if !self.slots_asked {
             self.slots_asked = true;
@@ -164,7 +165,7 @@ impl ItemsView {
                     }
                     Some(slots) => {
                         for s in slots {
-                            if slot_row(ui, tr, s, s.slot == self.selected) {
+                            if slot_row(ui, tr, art, s, s.slot == self.selected) {
                                 pick = Some(s.slot.clone());
                             }
                         }
@@ -190,7 +191,7 @@ impl ItemsView {
             });
             ui.add_space(10.0);
             if self.craft_mode {
-                wish.craft = self.craft.ui(ui, tr, &self.selected, busy);
+                wish.craft = self.craft.ui(ui, tr, art, &self.selected, busy);
                 ui.add_space(20.0);
                 return;
             }
@@ -202,10 +203,10 @@ impl ItemsView {
                     ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
                     ui.label(RichText::new(tr.t("items.empty")).family(display()).size(22.0).variation("wght", 500.0));
                 }
-                Some(d) => card(ui, tr, d, "items.gives", "items.nothing"),
+                Some(d) => card(ui, tr, art, d, "items.gives", "items.nothing"),
             }
             ui.add_space(22.0);
-            self.try_box(ui, tr, &mut wish);
+            self.try_box(ui, tr, art, &mut wish);
         });
         wish
     }
@@ -217,7 +218,7 @@ impl ItemsView {
         wish.try_item = Some((self.selected.clone(), self.try_text.clone()));
     }
 
-    fn try_box(&mut self, ui: &mut egui::Ui, tr: &Tr, wish: &mut Wish) {
+    fn try_box(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, wish: &mut Wish) {
         Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
             ui.label(RichText::new(tr.t("items.try_title")).size(17.0).variation("wght", 500.0));
             ui.label(RichText::new(tr.t("items.try_hint")).size(13.0).color(DIM));
@@ -258,7 +259,7 @@ impl ItemsView {
                         ui.scroll_to_cursor(Some(egui::Align::TOP));
                     }
                     ui.add_space(8.0);
-                    card(ui, tr, t, "items.trial_title", "items.same");
+                    card(ui, tr, art, t, "items.trial_title", "items.same");
                 }
                 None if self.trial_asked => {
                     ui.add_space(6.0);
@@ -271,26 +272,31 @@ impl ItemsView {
 }
 
 /// Строка слота в списке. Возвращает, нажали ли на неё.
-fn slot_row(ui: &mut egui::Ui, tr: &Tr, s: &SlotInfo, selected: bool) -> bool {
+fn slot_row(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, s: &SlotInfo, selected: bool) -> bool {
     let fill = if selected { FIELD } else { Color32::TRANSPARENT };
     let stroke = if selected { Stroke::new(1.0, LINE) } else { Stroke::NONE };
     let inner = Frame::new().fill(fill).stroke(stroke).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 1.0;
-        ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
-        match &s.item {
-            Some(item) => {
-                ui.label(RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0));
-                let gains = changes(&item.changes, tr);
-                let text = gains.iter().take(2).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
-                if !text.is_empty() {
-                    ui.label(RichText::new(text).size(13.0).color(if gains[0].1 { UP } else { WARN }));
+        ui.horizontal(|ui| {
+            art.item(ui, s.item.as_ref().map_or("", |i| i.base.as_str()), egui::vec2(38.0, 50.0));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
+                match &s.item {
+                    Some(item) => {
+                        ui.label(RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0));
+                        let gains = changes(&item.changes, tr);
+                        let text = gains.iter().take(2).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
+                        if !text.is_empty() {
+                            ui.label(RichText::new(text).size(13.0).color(if gains[0].1 { UP } else { WARN }));
+                        }
+                    }
+                    None => {
+                        ui.label(RichText::new(tr.t("items.empty")).color(MID));
+                    }
                 }
-            }
-            None => {
-                ui.label(RichText::new(tr.t("items.empty")).color(MID));
-            }
-        }
+            });
+        });
     });
     let response = inner.response.interact(egui::Sense::click());
     if response.hovered() {
@@ -311,12 +317,19 @@ fn gains_block(ui: &mut egui::Ui, tr: &Tr, list: &[StatChange], nothing: &str) {
 }
 
 /// Карточка вещи: название, что она даёт, собственные показатели и строки с вкладом каждой.
-pub fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &str) {
+pub fn card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, d: &ItemDetail, title: &str, nothing: &str) {
     let (rarity_key, color) = rarity(&d.rarity);
-    ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
-    ui.label(RichText::new(tr.name(&d.name)).family(display()).size(22.0).color(color).variation("wght", 500.0));
-    let base = if d.base == d.name { tr.t(rarity_key).to_owned() } else { format!("{}, {}", tr.name(&d.base), tr.t(rarity_key)) };
-    ui.label(RichText::new(base).size(13.0).color(DIM));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        art.item(ui, &d.base, egui::vec2(64.0, 88.0));
+        ui.vertical(|ui| {
+            ui.add_space(10.0);
+            ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
+            ui.label(RichText::new(tr.name(&d.name)).family(display()).size(22.0).color(color).variation("wght", 500.0));
+            let base = if d.base == d.name { tr.t(rarity_key).to_owned() } else { format!("{}, {}", tr.name(&d.base), tr.t(rarity_key)) };
+            ui.label(RichText::new(base).size(13.0).color(DIM));
+        });
+    });
     ui.add_space(10.0);
     ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
     gains_block(ui, tr, &d.changes, nothing);

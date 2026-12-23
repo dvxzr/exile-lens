@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::{CraftBase, CraftFamily, CraftPick, Crafted, ItemDetail};
 
+use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::card;
@@ -70,7 +71,7 @@ impl CraftPanel {
         self.bases.is_some() && (self.base.is_none() || (self.asked && self.fresh)) && !self.fill_now && !self.filling
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, slot: &str, busy: bool) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &str, busy: bool) -> Wish {
         let mut wish = Wish::default();
         if slot != self.slot {
             let (base, fill_now) = if self.slot.is_empty() { (self.base.take(), self.fill_now) } else { (None, false) };
@@ -81,7 +82,7 @@ impl CraftPanel {
             wish.bases = Some(self.slot.clone());
         }
         let Some(base) = self.base.clone() else {
-            self.pick_base(ui, tr);
+            self.pick_base(ui, tr, art);
             return wish;
         };
         if !self.asked {
@@ -170,7 +171,7 @@ impl CraftPanel {
             ui.add_space(18.0);
             Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(Margin::same(16)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                card(ui, tr, trial, "items.trial_title", "items.same");
+                card(ui, tr, art, trial, "items.trial_title", "items.same");
             });
         }
         if change_base {
@@ -183,7 +184,7 @@ impl CraftPanel {
         wish
     }
 
-    fn pick_base(&mut self, ui: &mut egui::Ui, tr: &Tr) {
+    fn pick_base(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art) {
         ui.label(RichText::new(tr.t("craft.base_title")).size(17.0).variation("wght", 500.0));
         ui.add_space(4.0);
         ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(tr.t("craft.base_search")).desired_width(f32::INFINITY));
@@ -215,13 +216,18 @@ impl CraftPanel {
             }
             let inner = Frame::new().fill(FIELD).corner_radius(8).inner_margin(Margin::symmetric(12, 7)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(tr.name(&b.name)).color(INK));
-                ui.label(RichText::new(facts.join(", ")).size(13.0).color(DIM));
-                if let Some(implicit) = &b.implicit {
-                    let lines: Vec<String> = implicit.lines().map(|l| tr.stat(l)).collect();
-                    ui.label(RichText::new(lines.join(", ")).size(13.0).color(MID));
-                }
+                ui.horizontal(|ui| {
+                    art.item(ui, &b.name, egui::vec2(30.0, 40.0));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(RichText::new(tr.name(&b.name)).color(INK));
+                        ui.label(RichText::new(facts.join(", ")).size(13.0).color(DIM));
+                        if let Some(implicit) = &b.implicit {
+                            let lines: Vec<String> = implicit.lines().map(|l| tr.stat(l)).collect();
+                            ui.label(RichText::new(lines.join(", ")).size(13.0).color(MID));
+                        }
+                    });
+                });
             });
             let response = inner.response.interact(egui::Sense::click());
             if response.hovered() {

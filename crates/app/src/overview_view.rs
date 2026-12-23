@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{DamageBreakdown, Overview, SlotInfo, StatChange};
 
+use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
@@ -105,7 +106,7 @@ impl OverviewView {
         ask
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, name: &str, class_line: &str, busy: bool) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, name: &str, class_line: &str, busy: bool) -> Wish {
         let mut wish = Wish::default();
         let Some(data) = &self.data else {
             ui.label(RichText::new(tr.t("ov.loading")).color(DIM));
@@ -118,9 +119,9 @@ impl OverviewView {
             .frame(Frame::new().inner_margin(Margin { left: 22, right: 0, top: 0, bottom: 0 }))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("ov-gear").show(ui, |ui| {
-                    gear(ui, tr, &data.slots, &mut wish);
+                    gear(ui, tr, art, &data.slots, &mut wish);
                     ui.add_space(18.0);
-                    skills(ui, tr, &data.overview, busy, &mut wish);
+                    skills(ui, tr, art, &data.overview, busy, &mut wish);
                 });
             });
         egui::ScrollArea::vertical().id_salt("ov-main").auto_shrink([false, false]).show(ui, |ui| {
@@ -209,7 +210,7 @@ fn bars(ui: &mut egui::Ui, tr: &Tr, title: &str, rows: &[(String, f64)], sign: &
 }
 
 /// Снаряжение сеткой, как на кукле персонажа. Нажатие ведёт к вещи.
-fn gear(ui: &mut egui::Ui, tr: &Tr, slots: &[SlotInfo], wish: &mut Wish) {
+fn gear(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slots: &[SlotInfo], wish: &mut Wish) {
     const COLUMNS: [&[&str]; 3] =
         [&["Weapon 1", "Gloves", "Ring 1"], &["Helmet", "Body Armour", "Amulet", "Belt"], &["Weapon 2", "Boots", "Ring 2"]];
     ui.columns(3, |cols| {
@@ -217,27 +218,26 @@ fn gear(ui: &mut egui::Ui, tr: &Tr, slots: &[SlotInfo], wish: &mut Wish) {
             col.spacing_mut().item_spacing.y = 8.0;
             for name in names {
                 let Some(slot) = slots.iter().find(|s| s.slot == *name) else { continue };
-                let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(11, 9)).show(col, |ui| {
+                let inner = Frame::new().fill(TILE).corner_radius(8).inner_margin(Margin::symmetric(9, 8)).show(col, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.set_min_height(58.0);
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(tr.t(slot_key(&slot.slot))).size(12.5).color(DIM));
-                    match &slot.item {
-                        Some(item) => {
-                            ui.add(
-                                egui::Label::new(RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0))
-                                    .truncate(),
-                            );
-                            if let Some((gain, _)) = changes(&item.changes, tr).into_iter().next() {
+                    ui.vertical_centered(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        art.item(ui, slot.item.as_ref().map_or("", |i| i.base.as_str()), Vec2::new(ui.available_width(), 52.0));
+                        ui.add_space(3.0);
+                        match &slot.item {
+                            Some(item) => {
+                                let name = RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0);
+                                ui.add(egui::Label::new(name).truncate());
+                                let gain = changes(&item.changes, tr).into_iter().next().map_or(String::new(), |g| g.0);
                                 ui.add(egui::Label::new(RichText::new(gain).size(12.5).color(UP)).truncate());
                             }
+                            None => {
+                                ui.label(RichText::new(tr.t(slot_key(&slot.slot))).color(DIM));
+                            }
                         }
-                        None => {
-                            ui.label(RichText::new(tr.t("items.empty")).color(MID));
-                        }
-                    }
+                    });
                 });
-                let response = inner.response.interact(egui::Sense::click());
+                let response = inner.response.interact(egui::Sense::click()).on_hover_text(tr.t(slot_key(&slot.slot)));
                 if response.hovered() {
                     col.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     col.painter().rect_stroke(response.rect, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
@@ -251,7 +251,7 @@ fn gear(ui: &mut egui::Ui, tr: &Tr, slots: &[SlotInfo], wish: &mut Wish) {
 }
 
 /// Таблица умений. Нажатие делает умение основным.
-fn skills(ui: &mut egui::Ui, tr: &Tr, o: &Overview, busy: bool, wish: &mut Wish) {
+fn skills(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, o: &Overview, busy: bool, wish: &mut Wish) {
     const WIDTHS: [f32; 4] = [64.0, 48.0, 52.0, 56.0];
     let header = ["ov.dps", "ov.crit", "ov.rate", "ov.hit"];
     ui.horizontal(|ui| {
@@ -261,7 +261,7 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, o: &Overview, busy: bool, wish: &mut Wish)
                 ui.add_sized([w, 16.0], egui::Label::new(RichText::new(tr.t(key)).size(12.5).color(DIM)).halign(egui::Align::RIGHT));
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add_space(10.0);
+                ui.add_space(50.0);
                 ui.label(RichText::new(tr.t("ov.skills")).size(12.5).color(DIM));
             });
         });
@@ -280,14 +280,17 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, o: &Overview, busy: bool, wish: &mut Wish)
                             let text = if i == 0 { RichText::new(text).variation("wght", 500.0) } else { RichText::new(text).color(MID) };
                             ui.add_sized([w, 18.0], egui::Label::new(text).halign(egui::Align::RIGHT));
                         }
-                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            let name = RichText::new(tr.name(&s.name)).variation("wght", if s.main { 500.0 } else { 400.0 });
-                            ui.add(egui::Label::new(name).truncate());
-                            if !s.supports.is_empty() {
-                                let list = s.supports.iter().map(|g| tr.name(g)).collect::<Vec<_>>().join(", ");
-                                ui.add(egui::Label::new(RichText::new(list).size(12.5).color(DIM)).truncate());
-                            }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            art.gem(ui, &s.name, 32.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                let name = RichText::new(tr.name(&s.name)).variation("wght", if s.main { 500.0 } else { 400.0 });
+                                ui.add(egui::Label::new(name).truncate());
+                                if !s.supports.is_empty() {
+                                    let list = s.supports.iter().map(|g| tr.name(g)).collect::<Vec<_>>().join(", ");
+                                    ui.add(egui::Label::new(RichText::new(list).size(12.5).color(DIM)).truncate());
+                                }
+                            });
                         });
                     });
                 });

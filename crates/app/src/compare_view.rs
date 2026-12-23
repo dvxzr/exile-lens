@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, Rect, RichText, Stroke, Vec2};
 use exile_lens_engine::{BuildSide, Comparison, PathStep, SideItem};
 
+use crate::art::Art;
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::items_view::{rarity, slot_key};
@@ -56,7 +57,7 @@ impl CompareView {
         self.code.is_none() || (self.asked && self.fresh)
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, busy: bool) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, art: &mut Art, busy: bool) -> Wish {
         let mut wish = Wish::default();
         let Some(code) = self.code.clone() else {
             self.ask_code(ui, tr);
@@ -123,8 +124,8 @@ impl CompareView {
                 section(ui, tr.t("cmp.items"));
                 for slot in slots {
                     ui.columns(2, |cols| {
-                        item_card(&mut cols[0], tr, slot, c.mine.item(slot));
-                        item_card(&mut cols[1], tr, slot, c.other.item(slot));
+                        item_card(&mut cols[0], tr, art, slot, c.mine.item(slot));
+                        item_card(&mut cols[1], tr, art, slot, c.other.item(slot));
                     });
                     ui.add_space(8.0);
                 }
@@ -327,25 +328,31 @@ fn path_row(
     });
 }
 
-fn item_card(ui: &mut egui::Ui, tr: &Tr, slot: &str, item: Option<&SideItem>) {
+fn item_card(ui: &mut egui::Ui, tr: &Tr, art: &mut Art, slot: &str, item: Option<&SideItem>) {
     Frame::new().fill(FIELD).corner_radius(8).inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(tr.t(slot_key(slot))).size(13.0).color(DIM));
-        match item {
-            None => {
-                ui.label(RichText::new(tr.t("items.empty")).color(MID));
-            }
-            Some(item) => {
-                let (rarity_key, color) = rarity(&item.rarity);
-                ui.label(RichText::new(tr.name(&item.name)).color(color).variation("wght", 500.0));
-                ui.label(RichText::new(format!("{}, {}", tr.name(&item.base), tr.t(rarity_key))).size(13.0).color(DIM));
-                ui.add_space(4.0);
-                for line in &item.lines {
-                    ui.label(RichText::new(line).color(MID));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            art.item(ui, item.map_or("", |i| i.base.as_str()), Vec2::new(46.0, 62.0));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(tr.t(slot_key(slot))).size(13.0).color(DIM));
+                match item {
+                    None => {
+                        ui.label(RichText::new(tr.t("items.empty")).color(MID));
+                    }
+                    Some(item) => {
+                        let (rarity_key, color) = rarity(&item.rarity);
+                        ui.label(RichText::new(tr.name(&item.name)).color(color).variation("wght", 500.0));
+                        ui.label(RichText::new(format!("{}, {}", tr.name(&item.base), tr.t(rarity_key))).size(13.0).color(DIM));
+                        ui.add_space(4.0);
+                        for line in &item.lines {
+                            ui.label(RichText::new(tr.stat(line)).color(MID));
+                        }
+                    }
                 }
-            }
-        }
+            });
+        });
     });
 }
 

@@ -8,6 +8,7 @@
 //!   и `--take <номер узла>` (взять узел, как по клику);
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+mod art;
 mod compare_view;
 mod config_view;
 mod craft_view;

@@ -160,10 +160,30 @@ def names_dictionary(folder):
     return names, nodes
 
 
+def art_paths():
+    """Где лежат картинки: английское название вещи или камня -> путь без расширения."""
+    items, gems = {}, {}
+    for key, item in load(None, "base_items").items():
+        path = (item.get("visual_identity") or {}).get("dds_file")
+        if path and item.get("name") and "Currency" not in key:
+            items.setdefault(item["name"], path[:-4] if path.endswith(".dds") else path)
+    for gem in load(None, "skill_gems").values():
+        name, path = gem.get("base_item", {}).get("display_name"), gem.get("icon_dds_file")
+        if name and path:
+            path = path.replace("/4k/", "/")
+            gems.setdefault(name, path[:-4] if path.endswith(".dds") else path)
+    return {"items": items, "gems": gems}
+
+
 def main():
     os.makedirs(CACHE, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
-    wanted = sys.argv[1:] or list(LANGS)
+    art = art_paths()
+    art_file = os.path.join(OUT, "..", "art.json.gz")
+    with open(art_file, "wb") as f:
+        f.write(gzip.compress(json.dumps(art, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf8"), 9, mtime=0))
+    print(f"картинки: вещей {len(art['items'])}, камней {len(art['gems'])}, файл {os.path.getsize(art_file) // 1024} КБ")
+    wanted = [a for a in sys.argv[1:] if a != "art"] or ([] if "art" in sys.argv[1:] else list(LANGS))
     for code in wanted:
         folder = LANGS[code]
         stats = stats_dictionary(folder, folder)
