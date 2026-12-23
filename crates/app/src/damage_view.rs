@@ -48,7 +48,7 @@ impl DamageView {
         }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(880.0));
-            let title = tr.f("dmg.title", &[("skill", &d.skill), ("dps", &tr.num(d.combined_dps, 0))]);
+            let title = tr.f("dmg.title", &[("skill", tr.name(&d.skill)), ("dps", &tr.num(d.combined_dps, 0))]);
             ui.label(RichText::new(title).family(display()).size(22.0).variation("wght", 500.0));
             ui.label(RichText::new(tr.t("dmg.sub")).color(DIM));
             ui.add_space(14.0);
@@ -86,7 +86,7 @@ fn step_text(tr: &Tr, d: &DamageBreakdown, s: &Step) -> (String, String) {
             let main = d.types.iter().find(|t| t.kind == d.main_type);
             let (min, max) = main.map_or((0.0, 0.0), |t| (t.base_min, t.base_max));
             let detail = tr.f("step.base_d", &[("level", &d.level.to_string()), ("min", &n(min, 0)), ("max", &n(max, 0))]);
-            (format!("{}: {}", tr.t("step.base"), d.skill), detail)
+            (format!("{}: {}", tr.t("step.base"), tr.name(&d.skill)), detail)
         }
         StepKind::Extra => (tr.t("step.extra").into(), tr.t("step.extra_d").into()),
         StepKind::Increased => (tr.t("step.inc").into(), tr.f("step.inc_d", &[("sum", &signed(tr, d.inc))])),
@@ -163,7 +163,7 @@ fn sources(ui: &mut egui::Ui, tr: &Tr, title: &str, list: &[DamageSource]) {
                 );
                 bar(ui, 90.0, (s.value.abs() / max) as f32, BAR);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(&s.label).color(MID));
+                    ui.label(RichText::new(tr.name(&s.label)).color(MID));
                     ui.label(RichText::new(kind).size(13.0).color(DIM));
                 });
             });

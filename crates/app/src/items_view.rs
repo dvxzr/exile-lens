@@ -268,7 +268,7 @@ fn slot_row(ui: &mut egui::Ui, tr: &Tr, s: &SlotInfo, selected: bool) -> bool {
         ui.label(RichText::new(tr.t(slot_key(&s.slot))).size(13.0).color(DIM));
         match &s.item {
             Some(item) => {
-                ui.label(RichText::new(&item.name).color(rarity(&item.rarity).1).variation("wght", 500.0));
+                ui.label(RichText::new(tr.name(&item.name)).color(rarity(&item.rarity).1).variation("wght", 500.0));
                 let gains = changes(&item.changes, tr);
                 let text = gains.iter().take(2).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", ");
                 if !text.is_empty() {
@@ -302,8 +302,8 @@ fn gains_block(ui: &mut egui::Ui, tr: &Tr, list: &[StatChange], nothing: &str) {
 pub fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &str) {
     let (rarity_key, color) = rarity(&d.rarity);
     ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
-    ui.label(RichText::new(&d.name).family(display()).size(22.0).color(color).variation("wght", 500.0));
-    let base = if d.base == d.name { tr.t(rarity_key).to_owned() } else { format!("{}, {}", d.base, tr.t(rarity_key)) };
+    ui.label(RichText::new(tr.name(&d.name)).family(display()).size(22.0).color(color).variation("wght", 500.0));
+    let base = if d.base == d.name { tr.t(rarity_key).to_owned() } else { format!("{}, {}", tr.name(&d.base), tr.t(rarity_key)) };
     ui.label(RichText::new(base).size(13.0).color(DIM));
     ui.add_space(10.0);
     ui.label(RichText::new(tr.t(title)).size(13.0).color(DIM));
@@ -367,7 +367,7 @@ pub fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &s
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
                     let color = if line.group == "explicit" { INK } else { MID };
-                    ui.label(RichText::new(&line.text).color(color));
+                    ui.label(RichText::new(tr.stat(&line.text)).color(color));
                 });
             });
         });

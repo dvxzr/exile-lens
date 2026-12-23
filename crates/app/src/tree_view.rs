@@ -25,7 +25,7 @@ struct Node {
     name: String,
     stats: Vec<String>,
     ascendancy: Option<String>,
-    /// Для поиска: название и свойства строчными буквами.
+    /// Для поиска: название и свойства строчными буквами, по-английски и на выбранном языке.
     text: String,
     icon: Option<(usize, Rect)>,
 }
@@ -63,6 +63,8 @@ pub struct TreeView {
     asked: Option<u32>,
     preview: Option<(u32, NodePreview)>,
     pub search: String,
+    /// Для какого языка собран текст поиска.
+    text_lang: Option<crate::i18n::Lang>,
 }
 
 impl TreeView {
@@ -130,6 +132,7 @@ impl TreeView {
             asked: None,
             preview: None,
             search: String::new(),
+            text_lang: None,
         };
         view.set_state(state);
         view
@@ -183,6 +186,14 @@ impl TreeView {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
+        // Искать можно и английскими словами, и словами выбранного языка.
+        if self.text_lang != Some(tr.lang) {
+            self.text_lang = Some(tr.lang);
+            for n in &mut self.nodes {
+                let local: Vec<String> = n.stats.iter().map(|l| tr.stat(l)).collect();
+                n.text = format!("{} {} {} {}", n.name, n.stats.join(" "), tr.node(n.id, &n.name), local.join(" ")).to_lowercase();
+            }
+        }
         let mut wish = Wish::default();
         let mut fit_to: Option<bool> = None;
         let mut zoom_by = 1.0;
@@ -411,7 +422,7 @@ impl TreeView {
                     .show(ui, |ui| {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 3.0;
-                        ui.label(RichText::new(&n.name).size(17.0).variation("wght", 500.0));
+                        ui.label(RichText::new(tr.node(n.id, &n.name)).size(17.0).variation("wght", 500.0));
                         let kind = match n.kind {
                             NodeKind::Normal => "kind.normal",
                             NodeKind::Notable => "kind.notable",
@@ -423,7 +434,7 @@ impl TreeView {
                         ui.label(RichText::new(tr.t(kind)).size(13.0).color(DIM));
                         ui.add_space(4.0);
                         for line in &n.stats {
-                            ui.label(RichText::new(line).color(MID));
+                            ui.label(RichText::new(tr.stat(line)).color(MID));
                         }
                         ui.add_space(6.0);
                         ui.separator();

@@ -997,7 +997,9 @@ dependencies = [
  "anyhow",
  "eframe",
  "exile-lens-engine",
+ "flate2",
  "image",
+ "serde",
  "serde_json",
 ]
 

@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::gamedata::GameText;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     En,
@@ -84,6 +86,23 @@ impl Lang {
         }
     }
 
+    /// Словарь игровых текстов. У английского, украинского и упрощённого китайского его нет:
+    /// украинского нет в игре, а упрощённый китайский выходит отдельным изданием без открытых данных.
+    fn game_data(self) -> Option<&'static [u8]> {
+        Some(match self {
+            Lang::Ru => include_bytes!("../assets/gamedata/ru.json.gz"),
+            Lang::Fr => include_bytes!("../assets/gamedata/fr.json.gz"),
+            Lang::De => include_bytes!("../assets/gamedata/de.json.gz"),
+            Lang::Es => include_bytes!("../assets/gamedata/es.json.gz"),
+            Lang::Pt => include_bytes!("../assets/gamedata/pt.json.gz"),
+            Lang::Ja => include_bytes!("../assets/gamedata/ja.json.gz"),
+            Lang::Ko => include_bytes!("../assets/gamedata/ko.json.gz"),
+            Lang::Th => include_bytes!("../assets/gamedata/th.json.gz"),
+            Lang::ZhTw => include_bytes!("../assets/gamedata/zh-tw.json.gz"),
+            Lang::En | Lang::Uk | Lang::ZhCn => return None,
+        })
+    }
+
     /// Разделители разрядов и дробной части, принятые в языке.
     fn separators(self) -> (&'static str, &'static str) {
         match self {
@@ -108,11 +127,12 @@ pub struct Tr {
     pub lang: Lang,
     map: HashMap<&'static str, &'static str>,
     english: HashMap<&'static str, &'static str>,
+    game: Option<GameText>,
 }
 
 impl Tr {
     pub fn new(lang: Lang) -> Tr {
-        Tr { lang, map: parse(lang.source()), english: parse(Lang::En.source()) }
+        Tr { lang, map: parse(lang.source()), english: parse(Lang::En.source()), game: lang.game_data().map(GameText::load) }
     }
 
     /// Текст по ключу. Неизвестный ключ возвращается как есть, чтобы пропуск было видно.
@@ -121,6 +141,21 @@ impl Tr {
         'static: 'a,
     {
         self.map.get(key).or_else(|| self.english.get(key)).copied().unwrap_or(key)
+    }
+
+    /// Строка свойства из данных игры на выбранном языке, с теми же числами.
+    pub fn stat(&self, line: &str) -> String {
+        self.game.as_ref().map_or_else(|| line.to_owned(), |g| g.stat(line))
+    }
+
+    /// Название из данных игры: база вещи, камень, класс.
+    pub fn name<'a>(&'a self, english: &'a str) -> &'a str {
+        self.game.as_ref().map_or(english, |g| g.name(english))
+    }
+
+    /// Название узла дерева по его номеру.
+    pub fn node<'a>(&'a self, id: u32, english: &'a str) -> &'a str {
+        self.game.as_ref().map_or(english, |g| g.node(id, english))
     }
 
     /// Текст с подстановками вида `{имя}`.

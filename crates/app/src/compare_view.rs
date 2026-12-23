@@ -174,7 +174,8 @@ fn section(ui: &mut egui::Ui, title: &str) {
 }
 
 fn class_line(tr: &Tr, b: &BuildSide) -> String {
-    let class = if b.ascendancy.is_empty() { b.class.clone() } else { format!("{}, {}", b.ascendancy, b.class) };
+    let class =
+        if b.ascendancy.is_empty() { tr.name(&b.class).to_owned() } else { format!("{}, {}", tr.name(&b.ascendancy), tr.name(&b.class)) };
     tr.f("app.level", &[("class", &class), ("level", &b.level.to_string())])
 }
 
@@ -186,11 +187,11 @@ fn side_card(ui: &mut egui::Ui, tr: &Tr, b: &BuildSide, title: &str, color: Colo
         ui.label(RichText::new(class_line(tr, b)).size(13.0).color(DIM));
         ui.add_space(10.0);
         ui.label(RichText::new(tr.num(b.dps(), 0)).family(display()).size(44.0).variation("wght", 500.0));
-        let skill = if b.skill.is_empty() { tr.t("side.no_skill") } else { &b.skill };
+        let skill = if b.skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&b.skill) };
         ui.label(RichText::new(format!("{skill}{}", tr.t("side.dps"))).size(13.0).color(DIM));
         ui.add_space(8.0);
         for item in &b.items {
-            ui.label(RichText::new(&item.name).size(13.0).color(rarity(&item.rarity).1));
+            ui.label(RichText::new(tr.name(&item.name)).size(13.0).color(rarity(&item.rarity).1));
         }
     });
 }
@@ -254,7 +255,7 @@ fn step_title(tr: &Tr, c: &Comparison, s: &PathStep) -> (String, String, Option<
         "skills" => (tr.t("cmp.part_skills").into(), tr.t("cmp.as_other").into(), None),
         "config" => (tr.t("cmp.part_config").into(), tr.t("cmp.as_other").into(), None),
         slot => match &s.item {
-            Some(item) => (item.name.clone(), tr.t(slot_key(slot)).into(), Some(rarity(&item.rarity).1)),
+            Some(item) => (tr.name(&item.name).to_owned(), tr.t(slot_key(slot)).into(), Some(rarity(&item.rarity).1)),
             None => (tr.t("items.empty").into(), tr.t(slot_key(slot)).into(), None),
         },
     }
@@ -337,8 +338,8 @@ fn item_card(ui: &mut egui::Ui, tr: &Tr, slot: &str, item: Option<&SideItem>) {
             }
             Some(item) => {
                 let (rarity_key, color) = rarity(&item.rarity);
-                ui.label(RichText::new(&item.name).color(color).variation("wght", 500.0));
-                ui.label(RichText::new(format!("{}, {}", item.base, tr.t(rarity_key))).size(13.0).color(DIM));
+                ui.label(RichText::new(tr.name(&item.name)).color(color).variation("wght", 500.0));
+                ui.label(RichText::new(format!("{}, {}", tr.name(&item.base), tr.t(rarity_key))).size(13.0).color(DIM));
                 ui.add_space(4.0);
                 for line in &item.lines {
                     ui.label(RichText::new(line).color(MID));
@@ -357,12 +358,12 @@ fn skills(ui: &mut egui::Ui, tr: &Tr, b: &BuildSide) {
         if let Some(first) = gems.next() {
             let color = if group.main { INK } else { MID };
             ui.label(
-                RichText::new(format!("{} {}", first.name, first.level))
+                RichText::new(format!("{} {}", tr.name(&first.name), first.level))
                     .color(color)
                     .variation("wght", if group.main { 500.0 } else { 400.0 }),
             );
         }
-        let rest = gems.map(|g| g.name.as_str()).collect::<Vec<_>>().join(", ");
+        let rest = gems.map(|g| tr.name(&g.name)).collect::<Vec<_>>().join(", ");
         if !rest.is_empty() {
             ui.label(RichText::new(rest).size(13.0).color(DIM));
         }
@@ -376,6 +377,6 @@ fn names(ui: &mut egui::Ui, tr: &Tr, title: &str, list: &[String], color: Color3
         ui.label(RichText::new(tr.t("cmp.none")).size(13.0).color(DIM));
     }
     for name in list {
-        ui.label(RichText::new(name).color(MID));
+        ui.label(RichText::new(tr.name(name)).color(MID));
     }
 }

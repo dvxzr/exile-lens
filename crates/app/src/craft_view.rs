@@ -91,7 +91,7 @@ impl CraftPanel {
 
         let mut change_base = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr.f("craft.base", &[("name", &base)])).size(17.0).variation("wght", 500.0));
+            ui.label(RichText::new(tr.f("craft.base", &[("name", tr.name(&base))])).size(17.0).variation("wght", 500.0));
             if ui.add(egui::Button::new(RichText::new(tr.t("craft.change")).color(MID)).frame(false)).clicked() {
                 change_base = true;
             }
@@ -196,7 +196,12 @@ impl CraftPanel {
         let mut picked = None;
         for b in bases
             .iter()
-            .filter(|b| needle.is_empty() || b.name.to_lowercase().contains(&needle) || b.kind.to_lowercase().contains(&needle))
+            .filter(|b| {
+                needle.is_empty()
+                    || b.name.to_lowercase().contains(&needle)
+                    || b.kind.to_lowercase().contains(&needle)
+                    || tr.name(&b.name).to_lowercase().contains(&needle)
+            })
             .take(60)
         {
             let mut facts = vec![b.kind.clone(), tr.f("craft.req", &[("level", &b.level.to_string())])];
@@ -211,10 +216,11 @@ impl CraftPanel {
             let inner = Frame::new().fill(FIELD).corner_radius(8).inner_margin(Margin::symmetric(12, 7)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(&b.name).color(INK));
+                ui.label(RichText::new(tr.name(&b.name)).color(INK));
                 ui.label(RichText::new(facts.join(", ")).size(13.0).color(DIM));
                 if let Some(implicit) = &b.implicit {
-                    ui.label(RichText::new(implicit.replace('\n', ", ")).size(13.0).color(MID));
+                    let lines: Vec<String> = implicit.lines().map(|l| tr.stat(l)).collect();
+                    ui.label(RichText::new(lines.join(", ")).size(13.0).color(MID));
                 }
             });
             let response = inner.response.interact(egui::Sense::click());
@@ -255,7 +261,8 @@ fn family_row(ui: &mut egui::Ui, tr: &Tr, family: &CraftFamily, picks: &mut Vec<
                 } else {
                     MID
                 };
-                ui.label(RichText::new(&shown.text).color(color));
+                let text: Vec<String> = shown.text.split(" / ").map(|l| tr.stat(l)).collect();
+                ui.label(RichText::new(text.join(" / ")).color(color));
             });
         });
     });

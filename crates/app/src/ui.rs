@@ -358,9 +358,9 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(RichText::new(name).variation("wght", 500.0));
                         let class = if s.ascendancy.is_empty() || s.ascendancy == "None" {
-                            s.class.clone()
+                            self.tr.name(&s.class).to_owned()
                         } else {
-                            format!("{}, {}", s.ascendancy, s.class)
+                            format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
                         };
                         let line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
                         ui.label(RichText::new(line).size(13.0).color(DIM));
@@ -414,7 +414,7 @@ impl App {
             return;
         };
         let tr = &self.tr;
-        let skill = if s.main_skill.is_empty() { tr.t("side.no_skill") } else { &s.main_skill };
+        let skill = if s.main_skill.is_empty() { tr.t("side.no_skill") } else { tr.name(&s.main_skill) };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(RichText::new(skill).variation("wght", 500.0));

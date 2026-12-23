@@ -13,6 +13,7 @@ mod config_view;
 mod craft_view;
 mod damage_view;
 mod gains;
+mod gamedata;
 mod i18n;
 mod items_view;
 mod paths;
