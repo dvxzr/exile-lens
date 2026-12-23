@@ -6,8 +6,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
     build_icon_sheets, class_art, decode_code, AttrOptions, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted,
-    DamageBreakdown, Engine, History, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree,
-    TreeState,
+    DamageBreakdown, Engine, History, IconRef, IconSheet, ItemDetail, NodePreview, Overview, Skills, SlotInfo, Suggestions, Summary,
+    SupportOption, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -32,6 +32,19 @@ pub enum Cmd {
     SetAttrAll(u8),
     /// Записать заметки к билду.
     SetNotes(String),
+    /// Группы камней; внутри номер группы, для которой нужны подробности.
+    Skills(Option<u32>),
+    /// Подобрать камни поддержки для группы.
+    SupportOptions(u32),
+    /// Названия всех активных умений.
+    ActiveSkills,
+    AddSupport(u32, String),
+    /// Убрать камень: группа и место в ней.
+    RemoveGem(u32, u32),
+    /// Уровень камня: группа, место и уровень.
+    GemLevel(u32, u32, u32),
+    AddSkill(String),
+    RemoveGroup(u32),
     /// Код текущего билда, чтобы поделиться им.
     ExportCode,
     /// Отменить последнее изменение билда.
@@ -117,6 +130,11 @@ pub enum Reply {
     AttrOptions(Box<AttrOptions>),
     /// Код текущего билда.
     Code(String),
+    Skills(Box<Skills>),
+    SupportOptions(u32, Vec<SupportOption>),
+    ActiveSkills(Vec<String>),
+    /// Добавлена группа с новым умением: её номер.
+    SkillAdded(u32),
     /// Билд получил имя.
     Renamed(String),
     /// Свой билд изменился: его код для сохранения на диск. При просмотре чужого билда не приходит.
@@ -211,6 +229,9 @@ impl Worker {
                     let kind = match &cmd {
                         Cmd::Toggle(_) => Some("node"),
                         Cmd::SetNotes(_) => Some("notes"),
+                        Cmd::AddSupport(..) | Cmd::RemoveGem(..) | Cmd::GemLevel(..) | Cmd::AddSkill(_) | Cmd::RemoveGroup(_) => {
+                            Some("gems")
+                        }
                         Cmd::SetAttr(..) | Cmd::SetAttrAll(_) => Some("attr"),
                         Cmd::Equip(..) => Some("item"),
                         Cmd::Take(_) => Some("take"),
@@ -300,6 +321,36 @@ impl Worker {
                             Ok(summary) => Reply::Notes(summary.notes),
                             Err(e) => fail(e),
                         }),
+                        Cmd::Skills(detail) => send(engine.skills(detail).map_or_else(&fail, |s| Reply::Skills(Box::new(s)))),
+                        Cmd::SupportOptions(group) => {
+                            send(engine.support_options(group).map_or_else(&fail, |o| Reply::SupportOptions(group, o)))
+                        }
+                        Cmd::ActiveSkills => send(engine.active_skills().map_or_else(&fail, Reply::ActiveSkills)),
+                        Cmd::AddSupport(group, name) => send(match engine.add_support(group, &name) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::RemoveGem(group, slot) => send(match engine.remove_gem(group, slot) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::GemLevel(group, slot, level) => send(match engine.set_gem_level(group, slot, level) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::RemoveGroup(group) => send(match engine.remove_group(group) {
+                            Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::AddSkill(name) => match engine.add_skill(&name) {
+                            Ok(added) => {
+                                if let Some(index) = added {
+                                    send(Reply::SkillAdded(index));
+                                }
+                                send(build(None));
+                            }
+                            Err(e) => send(fail(e)),
+                        },
                         Cmd::ExportCode => send(engine.export_code().map_or_else(&fail, Reply::Code)),
                         Cmd::AttrDefault(attr) => send(match engine.set_attribute_default(attr) {
                             Ok(_) => build(None),

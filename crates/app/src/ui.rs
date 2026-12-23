@@ -21,6 +21,7 @@ use crate::overview_view::{element_color, element_key, Go, OverviewData, Overvie
 use crate::paths;
 use crate::search_view::{Hit, SearchView, Sources};
 use crate::share_view::ShareView;
+use crate::skills_view::SkillsView;
 use crate::tree_view::TreeView;
 use crate::worker::{Cmd, Failure, Reply, Worker};
 
@@ -58,6 +59,8 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Открыть умения; число это группа, ноль значит основное умение.
+    pub skills: Option<u32>,
     /// Папка сохранённых билдов на этот запуск. Со снимком окна без неё библиотека выключена.
     pub builds_dir: Option<PathBuf>,
     /// Открыть окно «Мои билды».
@@ -96,6 +99,7 @@ pub enum Tab {
     Overview,
     Tree,
     Items,
+    Skills,
     Damage,
     Compare,
     Conditions,
@@ -181,6 +185,8 @@ struct App {
     start_search: Option<(String, bool)>,
     search: SearchView,
     share: ShareView,
+    skills: SkillsView,
+    start_skill_group: Option<u32>,
     /// Свои билды на диске. Нет при снимке окна без отдельной папки: проверка не трогает билды пользователя.
     library: Option<Library>,
     lib_view: LibraryView,
@@ -289,6 +295,8 @@ impl App {
                 Tab::Tree
             } else if start.items || start.craft_base.is_some() {
                 Tab::Items
+            } else if start.skills.is_some() {
+                Tab::Skills
             } else if start.damage {
                 Tab::Damage
             } else if start.compare.is_some() {
@@ -308,6 +316,8 @@ impl App {
             start_search: start.search.map(|query| (query, start.search_go)),
             search: SearchView::default(),
             share: ShareView::default(),
+            skills: SkillsView::default(),
+            start_skill_group: start.skills.filter(|g| *g > 0),
             library,
             lib_view: LibraryView::default(),
             saved_id: None,
@@ -360,6 +370,7 @@ impl App {
                             }
                             self.tree = None;
                             self.items.reset();
+                            self.skills.reset();
                             self.damage.reset();
                             self.overview.reset();
                             self.config.reset();
@@ -371,6 +382,7 @@ impl App {
                         }
                         None => {
                             self.items.invalidate();
+                            self.skills.invalidate();
                             self.damage.invalidate();
                             self.overview.invalidate();
                             self.config.invalidate();
@@ -404,6 +416,9 @@ impl App {
                         }
                         Some(None) => self.open_notes(),
                         None => {}
+                    }
+                    if let Some(group) = self.start_skill_group.take() {
+                        self.skills.select(group);
                     }
                     if std::mem::take(&mut self.start_builds) {
                         self.open_library();
@@ -458,6 +473,10 @@ impl App {
                         summary.notes = text;
                     }
                 }
+                Reply::Skills(data) => self.skills.set(*data),
+                Reply::SupportOptions(group, options) => self.skills.set_options(group, options),
+                Reply::ActiveSkills(names) => self.skills.set_names(names),
+                Reply::SkillAdded(group) => self.skills.select(group),
                 Reply::Code(code) => {
                     ctx.copy_text(code);
                     self.share.code_copied(&self.tr);
@@ -545,6 +564,7 @@ impl App {
                 !self.busy && !self.start_undo && self.start_attr_menu.is_none() && self.tree.as_ref().is_some_and(|t| t.settled())
             }
             Tab::Items => !self.busy && self.items.settled(),
+            Tab::Skills => !self.busy && self.skills.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
             Tab::Compare => {
@@ -1080,6 +1100,7 @@ impl App {
                 (Tab::Overview, "tab.overview"),
                 (Tab::Tree, "tab.tree"),
                 (Tab::Items, "tab.items"),
+                (Tab::Skills, "tab.skills"),
                 (Tab::Damage, "tab.damage"),
                 (Tab::Conditions, "tab.conditions"),
                 (Tab::Compare, "tab.compare"),
@@ -1338,6 +1359,31 @@ impl App {
         if self.tab == Tab::Damage {
             if self.damage.ui(ui, &self.tr) {
                 self.worker.send(Cmd::Damage);
+            }
+            return;
+        }
+        if self.tab == Tab::Skills {
+            let wish = self.skills.ui(ui, &self.tr, &mut self.art, self.busy);
+            if let Some(detail) = wish.load {
+                self.worker.send(Cmd::Skills(detail));
+            }
+            if let Some(group) = wish.options {
+                self.worker.send(Cmd::SupportOptions(group));
+            }
+            if wish.names {
+                self.worker.send(Cmd::ActiveSkills);
+            }
+            let change = wish
+                .add_support
+                .map(|(group, name)| Cmd::AddSupport(group, name))
+                .or(wish.remove_gem.map(|(group, slot)| Cmd::RemoveGem(group, slot)))
+                .or(wish.level.map(|(group, slot, level)| Cmd::GemLevel(group, slot, level)))
+                .or(wish.add_skill.map(Cmd::AddSkill))
+                .or(wish.remove_group.map(Cmd::RemoveGroup))
+                .or(wish.main.map(Cmd::MainSkill));
+            if let Some(cmd) = change {
+                self.busy = true;
+                self.worker.send(cmd);
             }
             return;
         }

@@ -300,6 +300,69 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.set_attribute_all(3).unwrap(), 0);
     engine.load_demo().unwrap();
 
+    // Умения: группы камней, вклад камней поддержки, подбор новых, уровни, добавление и удаление.
+    let dps = |e: &Engine| e.summary().unwrap().stat("CombinedDPS");
+    let start_dps = dps(&engine);
+    let skills = engine.skills(Some(1)).unwrap();
+    assert_eq!(skills.groups.len(), 4);
+    let spark = &skills.groups[0];
+    assert!(spark.main && spark.name == "Spark" && spark.gems.len() == 5 && (spark.dps.unwrap() - start_dps).abs() < 1e-6);
+    assert!(!spark.gems[0].support && spark.gems[0].level == 20 && spark.gems[0].max_level >= 20);
+    let destruction = spark.gems.iter().find(|g| g.name == "Controlled Destruction").unwrap();
+    let promised = destruction.changes.iter().find(|c| c.key == "CombinedDPS").expect("камень поддержки даёт урон");
+    assert!((promised.after - start_dps).abs() < 1e-6 && promised.before < promised.after);
+    assert_eq!(dps(&engine), start_dps, "подробности не меняют билд");
+    // Убрали камень: урон стал таким, как обещал его вклад.
+    assert!(engine.remove_gem(1, destruction.slot).unwrap());
+    assert!((dps(&engine) - promised.before).abs() < 1e-6);
+    assert_eq!(engine.skills(None).unwrap().groups[0].gems.len(), 4);
+    // Подбор: убранный камень снова среди вариантов и обещает прежний урон. Список идёт от самого выгодного.
+    let t = std::time::Instant::now();
+    let options = engine.support_options(1).unwrap();
+    println!("камней поддержки для Искры: {}, подбор занял {:?}", options.len(), t.elapsed());
+    let gain = |o: &exile_lens_engine::SupportOption| o.changes.iter().find(|c| c.key == "CombinedDPS").map_or(0.0, |c| c.after - c.before);
+    assert!(options.len() > 20 && options.windows(2).all(|w| gain(&w[0]) >= gain(&w[1]) - 1e-9));
+    assert!(
+        options.iter().all(|o| !["Pierce I", "Elemental Focus", "Considered Casting"].contains(&o.name.as_str())),
+        "камни группы не предлагаются"
+    );
+    let back = options.iter().find(|o| o.name == "Controlled Destruction").unwrap();
+    assert!((back.changes.iter().find(|c| c.key == "CombinedDPS").unwrap().after - start_dps).abs() < 1e-6);
+    assert!((dps(&engine) - promised.before).abs() < 1e-6, "подбор не меняет билд");
+    assert!(engine.add_support(1, "Controlled Destruction").unwrap());
+    assert!((dps(&engine) - start_dps).abs() < 1e-6);
+    assert!(!engine.add_support(1, "Controlled Destruction").unwrap(), "второй такой же камень не добавляется");
+    assert!(!engine.add_support(1, "Spark").unwrap(), "активное умение не камень поддержки");
+    // Уровень камня: ниже уровень, ниже урон. За границы уровень не выходит.
+    assert!(engine.set_gem_level(1, 1, 10).unwrap());
+    assert!(dps(&engine) < start_dps * 0.8);
+    assert!(engine.set_gem_level(1, 1, 999).unwrap());
+    let top = engine.skills(None).unwrap().groups[0].gems[0].clone();
+    assert_eq!(top.level, top.max_level);
+    assert!(engine.set_gem_level(1, 1, 20).unwrap());
+    assert!((dps(&engine) - start_dps).abs() < 1e-6);
+    // Новое умение встаёт отдельной группой. Подбор для неё считается, не трогая основное умение.
+    let names = engine.active_skills().unwrap();
+    assert!(names.len() > 100 && names.contains(&"Fireball".to_owned()) && !names.contains(&"Pierce I".to_owned()));
+    let added = engine.add_skill("Fireball").unwrap().unwrap();
+    assert_eq!(added, 5);
+    assert!(engine.add_skill("Pierce I").unwrap().is_none());
+    let fire = engine.skills(Some(added)).unwrap();
+    assert!(fire.groups[4].name == "Fireball" && fire.groups[4].dps.unwrap() > 0.0 && !fire.groups[4].main);
+    assert!(!engine.support_options(added).unwrap().is_empty());
+    assert!((dps(&engine) - start_dps).abs() < 1e-6 && engine.summary().unwrap().main_skill == "Spark");
+    // Удаление группы перед основной сдвигает номер основной, но умение остаётся тем же.
+    assert!(engine.set_main_skill(added).unwrap());
+    assert!(engine.remove_group(2).unwrap());
+    let after = engine.skills(None).unwrap();
+    assert!(after.groups.len() == 4 && after.groups[3].main && after.groups[3].name == "Fireball");
+    assert_eq!(engine.summary().unwrap().main_skill, "Fireball");
+    // Удаление основной группы делает основной первую.
+    assert!(engine.remove_group(4).unwrap());
+    assert_eq!(engine.summary().unwrap().main_skill, "Spark");
+    assert!(!engine.remove_group(9).unwrap());
+    engine.load_demo().unwrap();
+
     // Имя билда: задаётся отдельно от кода и возвращается при загрузке с именем.
     engine.set_name("Искра, щит").unwrap();
     assert_eq!(engine.summary().unwrap().name, "Искра, щит");

@@ -122,6 +122,7 @@ impl SearchView {
             (Tab::Overview, "tab.overview"),
             (Tab::Tree, "tab.tree"),
             (Tab::Items, "tab.items"),
+            (Tab::Skills, "tab.skills"),
             (Tab::Damage, "tab.damage"),
             (Tab::Conditions, "tab.conditions"),
             (Tab::Compare, "tab.compare"),

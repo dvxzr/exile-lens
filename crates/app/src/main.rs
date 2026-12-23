@@ -24,6 +24,7 @@ mod overview_view;
 mod paths;
 mod search_view;
 mod share_view;
+mod skills_view;
 mod tree_view;
 mod ui;
 mod worker;
@@ -55,6 +56,13 @@ fn main() -> Result<()> {
             }
             "--tree" => start.tree = true,
             "--items" => start.items = true,
+            "--skills" => start.skills = Some(0),
+            "--skill-group" => {
+                let Some(group) = it.next().and_then(|g| g.parse().ok()) else {
+                    bail!("--skill-group needs a group number, for example 2")
+                };
+                start.skills = Some(group);
+            }
             "--craft" => {
                 let Some(base) = it.next() else { bail!("--craft needs a base name, for example \"Siphoning Wand\"") };
                 start.craft_base = Some(base.clone());

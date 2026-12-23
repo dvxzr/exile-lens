@@ -34,6 +34,9 @@ An open-source alternative to Path of Building: faster and easier to read.
   unique jewels too, and the comparison carries jewels over together with their sockets. On the
   tree a socket with a jewel is marked, its tooltip names the jewel, and a jewel with a radius
   draws the ring it reaches.
+- Skills: every gem group with its gems. Each support gem shows what it gives the skill; every
+  support gem that fits the skill is tried on and listed from the most damage down, and one
+  button adds it. Gem levels can be changed, skills added and removed, any skill made the main one.
 - Damage breakdown: the chain from the skill's base damage to damage per second, with the
   multiplier at every step. Below it, the sources: which item or tree node gives how many percent.
 - Comparison: your build on the left, the other one on the right, the stats in the middle. Below,
@@ -120,6 +123,7 @@ and after `cargo clean`.
 | `exile-lens --screenshot <file.png>` | saves a picture of the window and exits; your saved builds are not read or written unless `--builds-dir` is given |
 | `--lang <code>` | language for this run: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw |
 | `--tree`, `--hover <node>`, `--take <node>` | for a screenshot: open the tree, show a node's tooltip, take a node |
+| `--skills`, `--skill-group <number>` | for a screenshot: open the skills, pick a gem group |
 | `--damage` | for a screenshot: open the damage breakdown |
 | `--view <code or file>`, `--view-back` | for a screenshot: open someone else's build for viewing, return to your own right away |
 | `--undo` | for a screenshot: undo the first change to the build, for example after `--take` |

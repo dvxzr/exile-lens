@@ -23,6 +23,7 @@ mod history;
 mod icons;
 mod items;
 mod overview;
+mod skills;
 mod suggest;
 mod tree;
 
@@ -34,6 +35,7 @@ pub use history::{History, Snapshot};
 pub use icons::{build_icon_sheets, class_art, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
 pub use overview::{Boost, MaxHit, Overview, SkillRow};
+pub use skills::{Gem, SkillGroup, Skills, SupportOption};
 pub use suggest::{ItemSuggestion, NodeSuggestion, Suggestions};
 pub use tree::{strip_colors, AttrOption, AttrOptions, NodeKind, NodePreview, StatChange, Tree, TreeEdge, TreeNode, TreeState};
 
@@ -66,6 +68,7 @@ const CONFIG: &str = include_str!("config.lua");
 const CRAFT: &str = include_str!("craft.lua");
 const OVERVIEW: &str = include_str!("overview.lua");
 const SUGGEST: &str = include_str!("suggest.lua");
+const SKILLS: &str = include_str!("skills.lua");
 const DEMO_ITEMS: &str = include_str!("demo_items.txt");
 
 /// Короткая сводка по загруженному билду.
@@ -135,6 +138,7 @@ impl Engine {
         lx(lua.load(CRAFT).set_name("=exile-lens/craft.lua").exec())?;
         lx(lua.load(OVERVIEW).set_name("=exile-lens/overview.lua").exec())?;
         lx(lua.load(SUGGEST).set_name("=exile-lens/suggest.lua").exec())?;
+        lx(lua.load(SKILLS).set_name("=exile-lens/skills.lua").exec())?;
         Ok(Engine { lua })
     }
 
