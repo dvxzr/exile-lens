@@ -8,6 +8,9 @@
 //!   и `--take <номер узла>` (взять узел, как по клику);
 //! * `--lang <код>` задаёт язык на этот запуск: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw.
 
+// Готовая сборка для Windows открывается без чёрного окна терминала.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod art;
 mod character_view;
 mod compare_view;
@@ -36,7 +39,22 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use exile_lens_engine::Engine;
 
+/// Программа без своего терминала всё равно пишет в тот, из которого её запустили:
+/// так видны итоги `stats` и сообщения об ошибках в параметрах.
+#[cfg(all(windows, not(debug_assertions)))]
+fn use_parent_console() {
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    // u32::MAX означает «терминал запустившей программы». Если его нет, вызов просто ничего не делает.
+    unsafe {
+        AttachConsole(u32::MAX);
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(all(windows, not(debug_assertions)))]
+    use_parent_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("stats") {
         return stats(args.get(1).map(String::as_str));
