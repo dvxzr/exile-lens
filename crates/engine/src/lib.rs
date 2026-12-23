@@ -19,6 +19,7 @@ mod compare;
 mod config;
 mod craft;
 mod damage;
+mod history;
 mod icons;
 mod items;
 mod overview;
@@ -29,6 +30,7 @@ pub use compare::{BuildSide, Comparison, PathStep, SideGem, SideGroup, SideItem}
 pub use config::{ConfigChoice, ConfigOption, ConfigOptions};
 pub use craft::{CraftBase, CraftFamily, CraftPick, CraftTier, Crafted};
 pub use damage::{DamageBreakdown, DamageSource, DamageSources, DamageType, Step, StepKind};
+pub use history::{History, Snapshot};
 pub use icons::{build_icon_sheets, class_art, IconRef, IconSheet};
 pub use items::{ItemBrief, ItemDetail, ItemLine, ItemProp, SlotInfo};
 pub use overview::{Boost, MaxHit, Overview, SkillRow};

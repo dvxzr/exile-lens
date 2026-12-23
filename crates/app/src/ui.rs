@@ -51,6 +51,8 @@ pub struct Start {
     /// Открыть чужой билд из этого кода для просмотра, а с `view_back` сразу вернуться к своему.
     pub view: Option<String>,
     pub view_back: bool,
+    /// Отменить первое же изменение билда, тем же путём, что и кнопка.
+    pub undo: bool,
     /// Открыть сравнение с билдом из этого кода.
     pub compare: Option<String>,
     /// После сравнения забрать эту часть, тем же путём, что и кнопка.
@@ -143,6 +145,10 @@ struct App {
     start_take_part: Option<String>,
     start_view: Option<String>,
     start_view_back: bool,
+    start_undo: bool,
+    /// Виды изменений, которые сейчас можно отменить и вернуть.
+    undo: Option<&'static str>,
+    redo: Option<&'static str>,
     /// Код чужого билда, который сейчас открыт для просмотра. Свой билд ждёт в движке.
     viewing: Option<String>,
     busy: bool,
@@ -223,6 +229,9 @@ impl App {
             start_take_part: start.take_part,
             start_view: start.view,
             start_view_back: start.view_back,
+            start_undo: start.undo,
+            undo: None,
+            redo: None,
             viewing: None,
             busy: true,
             error: None,
@@ -279,6 +288,14 @@ impl App {
                     }
                     if let Some(code) = self.start_view.take() {
                         self.view(code);
+                    }
+                }
+                Reply::History(undo, redo) => {
+                    self.undo = undo;
+                    self.redo = redo;
+                    if undo.is_some() && std::mem::take(&mut self.start_undo) {
+                        self.busy = true;
+                        self.worker.send(Cmd::Undo);
                     }
                 }
                 Reply::Viewing(code) => {
@@ -348,7 +365,7 @@ impl App {
         }
         // Для снимка дерева ждём и само дерево, и расчёт прибавки под мышью.
         let tree_ready = match self.tab {
-            Tab::Tree => !self.busy && self.tree.as_ref().is_some_and(|t| t.settled()),
+            Tab::Tree => !self.busy && !self.start_undo && self.tree.as_ref().is_some_and(|t| t.settled()),
             Tab::Items => !self.busy && self.items.settled(),
             Tab::Damage => !self.busy && self.damage.settled(),
             Tab::Conditions => !self.busy && self.start_switch.is_none() && self.config.settled(),
@@ -358,7 +375,7 @@ impl App {
                     && self.compare.settled()
                     && (!self.tree_popup || self.tree.as_ref().is_some_and(|t| t.settled()))
             }
-            Tab::Overview => !self.busy && self.overview.settled(),
+            Tab::Overview => !self.busy && !self.start_undo && self.overview.settled(),
             Tab::Numbers => true,
         };
         // Картинки ещё скачиваются: для снимка ждём и их.
@@ -398,6 +415,7 @@ impl eframe::App for App {
         if self.tab == Tab::Overview && !self.busy && self.overview.wants_suggestions() {
             self.worker.send(Cmd::Suggest);
         }
+        self.shortcuts(&ctx);
         self.screenshot(&ctx);
 
         egui::Panel::top("top")
@@ -463,6 +481,25 @@ impl App {
         if close || modal.should_close() {
             tree.set_overlay(None);
             self.tree_popup = false;
+        }
+    }
+
+    /// Ctrl+Z отменяет изменение, Ctrl+Shift+Z и Ctrl+Y возвращают. В поле ввода клавиши остаются полю.
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.busy || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        let pressed = |ctx: &egui::Context, modifiers, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)));
+        let redo = pressed(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || pressed(ctx, Modifiers::COMMAND, Key::Y);
+        let undo = !redo && pressed(ctx, Modifiers::COMMAND, Key::Z);
+        if undo && self.undo.is_some() {
+            self.busy = true;
+            self.worker.send(Cmd::Undo);
+        }
+        if redo && self.redo.is_some() {
+            self.busy = true;
+            self.worker.send(Cmd::Redo);
         }
     }
 
@@ -565,6 +602,33 @@ impl App {
                 let label = self.tr.t(if self.import_open { "import.close" } else { "import.open" });
                 if ui.button(label).clicked() {
                     self.import_open = !self.import_open;
+                }
+                // Шаг назад и шаг вперёд стоят значками: надписи в длинных языках не помещаются в шапку.
+                if self.build.is_some() {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let hint = match self.redo {
+                        Some(kind) => {
+                            let what = self.tr.t(&format!("undo.{kind}")).to_owned();
+                            format!("{} (Ctrl+Y)", self.tr.f("redo.what", &[("what", &what)]))
+                        }
+                        None => self.tr.t("redo.do").to_owned(),
+                    };
+                    if arrow_button(ui, self.redo.is_some() && !self.busy, true, &hint) {
+                        self.busy = true;
+                        self.worker.send(Cmd::Redo);
+                    }
+                    let hint = match self.undo {
+                        Some(kind) => {
+                            let what = self.tr.t(&format!("undo.{kind}")).to_owned();
+                            format!("{} (Ctrl+Z)", self.tr.f("undo.what", &[("what", &what)]))
+                        }
+                        None => self.tr.t("undo.none").to_owned(),
+                    };
+                    if arrow_button(ui, self.undo.is_some() && !self.busy, false, &hint) {
+                        self.busy = true;
+                        self.worker.send(Cmd::Undo);
+                    }
+                    ui.spacing_mut().item_spacing.x = 10.0;
                 }
                 if self.busy && self.build.is_some() {
                     ui.label(RichText::new(self.tr.t("app.calculating")).color(DIM));
@@ -880,6 +944,42 @@ impl App {
             });
         });
     }
+}
+
+/// Кнопка со стрелкой по дуге: назад или, зеркально, вперёд. Возвращает, нажата ли она.
+fn arrow_button(ui: &mut egui::Ui, enabled: bool, forward: bool, hint: &str) -> bool {
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), sense);
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, hint));
+    let painter = ui.painter();
+    if enabled && response.hovered() {
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
+    }
+    let color = if !enabled {
+        Color32::from_rgb(0x4a, 0x4a, 0x4c)
+    } else if response.hovered() {
+        INK
+    } else {
+        MID
+    };
+    let side = if forward { -1.0 } else { 1.0 };
+    let center = rect.center() + egui::vec2(0.0, 1.0);
+    let radius = 6.5;
+    let at = |deg: f32| {
+        let a = deg.to_radians();
+        center + egui::vec2(a.cos() * radius * side, a.sin() * radius)
+    };
+    // Дуга начинается слева сверху и идёт по часовой стрелке, наконечник стоит в её начале.
+    let arc: Vec<egui::Pos2> = (0..=26).map(|i| at(215.0 + i as f32 * 10.0)).collect();
+    painter.add(egui::Shape::line(arc, Stroke::new(1.6, color)));
+    let start = at(215.0);
+    let a = 215.0_f32.to_radians();
+    let along = egui::vec2(a.sin() * side, -a.cos());
+    let across = egui::vec2(a.cos() * side, a.sin());
+    let head = vec![start + along * 5.0, start + across * 3.6, start - across * 3.6];
+    painter.add(egui::Shape::convex_polygon(head, color, Stroke::NONE));
+    enabled && response.clicked()
 }
 
 fn section(ui: &mut egui::Ui, tr: &Tr, title: &str, s: &Summary, rows: &[(&str, &str, usize, &str)]) {

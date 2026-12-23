@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
     build_icon_sheets, class_art, decode_code, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown,
-    Engine, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
+    Engine, History, IconRef, IconSheet, ItemDetail, NodePreview, Overview, SlotInfo, Suggestions, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -17,6 +17,10 @@ pub enum Cmd {
     View(String),
     /// Вернуть свой билд после просмотра чужого.
     Return,
+    /// Отменить последнее изменение билда.
+    Undo,
+    /// Вернуть отменённое изменение.
+    Redo,
     /// Взять узел дерева или убрать его.
     Toggle(u32),
     /// Посчитать, что изменит клик по узлу.
@@ -72,6 +76,8 @@ pub enum Reply {
     Tree(Box<TreeBundle>),
     /// Чей билд сейчас открыт: код чужого при просмотре или ничего, когда открыт свой. Приходит перед `Build`.
     Viewing(Option<String>),
+    /// Что отменит шаг назад и что вернёт шаг вперёд: виды изменений. Приходит после каждого изменения.
+    History(Option<&'static str>, Option<&'static str>),
     Slots(Vec<SlotInfo>),
     Item(ItemDetail),
     Trial(ItemDetail),
@@ -155,6 +161,7 @@ impl Worker {
                 // Свой билд, отложенный на время просмотра чужого: код, имя и признак примера.
                 let mut own: Option<(String, String, bool)> = None;
                 let mut is_demo = false;
+                let mut history = History::default();
                 let mut art_shown: Option<(String, u32)> = None;
                 let mut other_art_shown: Option<(String, u32)> = None;
                 let mut queue: Vec<Cmd> = Vec::new();
@@ -173,7 +180,18 @@ impl Worker {
                         i += 1;
                         !matches!(c, Cmd::Preview(_)) || Some(i - 1) == last_preview
                     });
-                    match queue.remove(0) {
+                    let cmd = queue.remove(0);
+                    // Перед изменением билда берём снимок: по нему работает «Отменить».
+                    let kind = match &cmd {
+                        Cmd::Toggle(_) => Some("node"),
+                        Cmd::Equip(..) => Some("item"),
+                        Cmd::Take(_) => Some("take"),
+                        Cmd::MainSkill(_) => Some("skill"),
+                        Cmd::SetConfig(..) => Some("config"),
+                        _ => None,
+                    };
+                    let before = kind.and_then(|_| engine.snapshot().ok());
+                    match cmd {
                         cmd @ (Cmd::Demo | Cmd::LoadCode(_) | Cmd::View(_) | Cmd::Return) => {
                             let (code, name, demo, view) = match cmd {
                                 Cmd::LoadCode(code) => (Some(code), String::new(), false, None),
@@ -202,6 +220,8 @@ impl Worker {
                                         own = None;
                                     }
                                     is_demo = demo;
+                                    history.clear();
+                                    send(Reply::History(None, None));
                                     send(Reply::Viewing(view));
                                     send(build(Some(demo)));
                                     send(
@@ -224,6 +244,14 @@ impl Worker {
                                     send(fail(e))
                                 }
                             }
+                        }
+                        cmd @ (Cmd::Undo | Cmd::Redo) => {
+                            let done = if matches!(cmd, Cmd::Undo) { history.undo(&engine) } else { history.redo(&engine) };
+                            send(match done {
+                                Ok(_) => build(None),
+                                Err(e) => fail(e),
+                            });
+                            send(Reply::History(history.undo_kind(), history.redo_kind()));
                         }
                         Cmd::Toggle(id) => send(match engine.toggle_node(id) {
                             Ok(_) => build(None),
@@ -317,6 +345,11 @@ impl Worker {
                             Ok(preview) => Reply::Preview { id, preview },
                             Err(e) => fail(e),
                         }),
+                    }
+                    if let (Some(kind), Some(before)) = (kind, before) {
+                        if history.record(&engine, before, kind).unwrap_or(false) {
+                            send(Reply::History(history.undo_kind(), history.redo_kind()));
+                        }
                     }
                 }
             })

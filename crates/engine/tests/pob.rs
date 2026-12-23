@@ -189,6 +189,43 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.summary().unwrap(), mine_before, "после просмотра свой билд тот же");
     engine.load_demo().unwrap();
 
+    // Отмена: шаг назад возвращает билд целиком, шаг вперёд повторяет изменение.
+    let mut history = exile_lens_engine::History::default();
+    let start = engine.summary().unwrap();
+    let nodes_at_start = engine.tree_state().unwrap().alloc.len();
+    assert!(!history.undo(&engine).unwrap() && history.undo_kind().is_none());
+    let before = engine.snapshot().unwrap();
+    assert!(!history.record(&engine, before, "node").unwrap(), "без изменения шаг не записывается");
+    let before = engine.snapshot().unwrap();
+    assert!(engine.toggle_node(64046).unwrap());
+    assert!(history.record(&engine, before, "node").unwrap());
+    let with_node = engine.summary().unwrap();
+    let nodes_with_node = engine.tree_state().unwrap().alloc.len();
+    let before = engine.snapshot().unwrap();
+    assert!(engine.equip_item("Ring 1", better_ring).unwrap());
+    assert!(history.record(&engine, before, "item").unwrap());
+    let with_both = engine.summary().unwrap();
+    assert!(nodes_with_node > nodes_at_start && with_both != with_node);
+    assert_eq!(history.undo_kind(), Some("item"));
+    assert!(history.undo(&engine).unwrap());
+    assert_eq!(engine.summary().unwrap(), with_node, "отмена вещи возвращает билд с узлом");
+    assert_eq!(engine.tree_state().unwrap().alloc.len(), nodes_with_node);
+    assert_eq!((history.undo_kind(), history.redo_kind()), (Some("node"), Some("item")));
+    assert!(history.undo(&engine).unwrap());
+    assert_eq!(engine.summary().unwrap(), start, "вторая отмена возвращает начало");
+    assert_eq!(engine.tree_state().unwrap().alloc.len(), nodes_at_start);
+    assert!(!history.undo(&engine).unwrap());
+    assert!(history.redo(&engine).unwrap() && history.redo(&engine).unwrap() && !history.redo(&engine).unwrap());
+    assert_eq!(engine.summary().unwrap(), with_both, "шаги вперёд возвращают оба изменения");
+    assert!(history.undo(&engine).unwrap());
+    let before = engine.snapshot().unwrap();
+    assert!(engine.set_config("conditionEnemyShocked", &serde_json::Value::Bool(true)).is_ok());
+    assert!(history.record(&engine, before, "config").unwrap());
+    assert!(history.redo_kind().is_none(), "новое изменение стирает шаги вперёд");
+    assert!(history.undo(&engine).unwrap());
+    assert_eq!(engine.summary().unwrap(), with_node);
+    engine.load_demo().unwrap();
+
     // Разбор урона: цепочка сходится на каждом шаге и заканчивается тем же уроном, что в сводке.
     let dmg = engine.damage().unwrap();
     assert_eq!((dmg.skill.as_str(), dmg.main_type.as_str()), ("Spark", "Lightning"));

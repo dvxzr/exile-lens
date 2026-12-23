@@ -75,6 +75,7 @@ fn main() -> Result<()> {
                 start.view = Some(read_code(source)?);
             }
             "--view-back" => start.view_back = true,
+            "--undo" => start.undo = true,
             "--compare" => {
                 let Some(source) = it.next() else { bail!("--compare needs a build code or a file with one") };
                 start.compare = Some(read_code(source)?);
