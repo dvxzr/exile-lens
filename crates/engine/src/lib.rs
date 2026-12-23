@@ -76,6 +76,8 @@ pub struct Summary {
     pub ascendancy: String,
     pub level: u32,
     pub main_skill: String,
+    /// Заметки к билду, без цветовых кодов PoB.
+    pub notes: String,
     /// Все числовые итоги расчёта под именами PoB: `TotalDPS`, `Life`, `Mana` и так далее.
     pub stats: BTreeMap<String, f64>,
 }
@@ -221,7 +223,7 @@ impl Engine {
 
     /// Итоги расчёта.
     pub fn summary(&self) -> Result<Summary> {
-        let (name, class, ascendancy, level, main_skill, stats): (String, String, String, f64, String, Table) = lx(self
+        let (name, class, ascendancy, level, main_skill, stats, notes): (String, String, String, f64, String, Table, String) = lx(self
             .lua
             .load(
                 r#"
@@ -233,7 +235,7 @@ impl Engine {
                 local skill = env and env.player and env.player.mainSkill
                 local skillName = skill and skill.activeEffect and skill.activeEffect.grantedEffect.name or ""
                 return build.buildName or "", build.spec.curClassName or "", build.spec.curAscendClassName or "",
-                    build.characterLevel or 1, skillName, s
+                    build.characterLevel or 1, skillName, s, build.notesTab and build.notesTab.controls.edit.buf or ""
                 "#,
             )
             .eval())?;
@@ -242,7 +244,16 @@ impl Engine {
             let (k, v) = lx(pair)?;
             map.insert(k, v);
         }
-        Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, stats: map })
+        Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, notes: strip_colors(&notes), stats: map })
+    }
+
+    /// Записывает заметки к билду. Они сохраняются в коде билда.
+    pub fn set_notes(&self, text: &str) -> Result<()> {
+        lx(self
+            .lua
+            .load("local text = ... build.notesTab.controls.edit:SetText(text) build.notesTab.modFlag = true build.modFlag = true")
+            .call::<()>(text))?;
+        self.check()
     }
 
     pub(crate) fn lua(&self) -> &Lua {

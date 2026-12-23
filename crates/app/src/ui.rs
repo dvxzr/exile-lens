@@ -14,6 +14,7 @@ use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
+use crate::notes_view::NotesView;
 use crate::overview_view::{element_color, element_key, Go, OverviewData, OverviewView};
 use crate::paths;
 use crate::search_view::{Hit, SearchView, Sources};
@@ -55,6 +56,8 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Открыть заметки. С текстом сначала записать его в билд, тем же путём, что и окно.
+    pub notes: Option<Option<String>>,
     /// Открыть «Поделиться», а с `share_save` ещё и сохранить картинку билда.
     pub share: bool,
     pub share_save: bool,
@@ -160,6 +163,10 @@ struct App {
     start_search: Option<(String, bool)>,
     search: SearchView,
     share: ShareView,
+    header_key: Option<(i32, Lang)>,
+    hide_brand: bool,
+    notes: NotesView,
+    start_notes: Option<Option<String>>,
     start_share: Option<bool>,
     /// Виды изменений, которые сейчас можно отменить и вернуть.
     undo: Option<&'static str>,
@@ -249,6 +256,10 @@ impl App {
             start_search: start.search.map(|query| (query, start.search_go)),
             search: SearchView::default(),
             share: ShareView::default(),
+            header_key: None,
+            hide_brand: false,
+            notes: NotesView::default(),
+            start_notes: start.notes,
             start_share: start.share.then_some(start.share_save),
             undo: None,
             redo: None,
@@ -312,6 +323,15 @@ impl App {
                     if let Some(id) = self.start_attr_menu {
                         self.worker.send(Cmd::AttrOptions(id));
                     }
+                    match self.start_notes.take() {
+                        // Текст уходит в движок, окно откроется, когда он вернётся записанным.
+                        Some(Some(text)) => {
+                            self.start_notes = Some(None);
+                            self.worker.send(Cmd::SetNotes(text));
+                        }
+                        Some(None) => self.open_notes(),
+                        None => {}
+                    }
                     if let Some(save) = self.start_share.take() {
                         self.share.show();
                         self.share.save_now = save;
@@ -351,6 +371,14 @@ impl App {
                     self.overview.set(OverviewData { overview: *overview, damage: *damage, slots }, art_coming)
                 }
                 Reply::Art(w, h, rgba) => self.overview.set_art(ctx, w, h, &rgba),
+                Reply::Notes(text) => {
+                    if self.start_notes.take().is_some() {
+                        self.notes.show(&text);
+                    }
+                    if let Some((summary, _)) = &mut self.build {
+                        summary.notes = text;
+                    }
+                }
                 Reply::Code(code) => {
                     ctx.copy_text(code);
                     self.share.code_copied(&self.tr);
@@ -427,7 +455,8 @@ impl App {
             && self.start_search.is_none()
             && self.search.settled(self.config.settled())
             && self.start_share.is_none()
-            && self.share.settled();
+            && self.share.settled()
+            && self.start_notes.is_none();
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -487,6 +516,9 @@ impl eframe::App for App {
         self.tree_window(&ctx);
         self.search_window(&ctx);
         self.share_window(&ctx);
+        if let Some(text) = self.notes.ui(&ctx, &self.tr, self.viewing.is_some()) {
+            self.worker.send(Cmd::SetNotes(text));
+        }
     }
 }
 
@@ -582,6 +614,11 @@ impl App {
         }
     }
 
+    fn open_notes(&mut self) {
+        let notes = self.build.as_ref().map_or("", |b| b.0.notes.as_str());
+        self.notes.show(notes);
+    }
+
     /// Окно «Поделиться»: карточка билда и его код.
     fn share_window(&mut self, ctx: &egui::Context) {
         if !self.share.open {
@@ -630,6 +667,7 @@ impl App {
             Hit::Tab(tab) => self.tab = tab,
             Hit::OpenCode => self.import_open = true,
             Hit::Share => self.share.show(),
+            Hit::Notes => self.open_notes(),
             Hit::Undo | Hit::Redo => {
                 self.busy = true;
                 self.worker.send(if hit == Hit::Undo { Cmd::Undo } else { Cmd::Redo });
@@ -693,9 +731,19 @@ impl App {
     }
 
     fn top(&mut self, ui: &mut egui::Ui) {
+        // Для какой ширины окна и языка решено, помещается ли название программы.
+        let key = (ui.available_width().round() as i32, self.tr.lang);
+        if self.header_key != Some(key) {
+            self.header_key = Some(key);
+            self.hide_brand = false;
+        }
+        let mut tabs_end = 0.0_f32;
+        let mut controls_start = f32::MAX;
         ui.horizontal_centered(|ui| {
-            ui.label(RichText::new("Exile Lens").family(display()).size(19.0).variation("wght", 500.0));
-            ui.add_space(18.0);
+            if !self.hide_brand {
+                ui.label(RichText::new("Exile Lens").family(display()).size(19.0).variation("wght", 500.0));
+                ui.add_space(18.0);
+            }
             match &self.build {
                 Some((s, demo)) => {
                     let name = if *demo {
@@ -736,6 +784,7 @@ impl App {
                 let title = self.tr.t(key);
                 let text = RichText::new(title).color(if self.tab == tab { INK } else { DIM });
                 let button = ui.add(egui::Button::new(text).frame(false));
+                tabs_end = tabs_end.max(button.rect.right());
                 if button.clicked() {
                     self.tab = tab;
                 }
@@ -747,7 +796,8 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut chosen = self.tr.lang;
-                egui::ComboBox::from_id_salt("lang").selected_text(chosen.native()).show_ui(ui, |ui| {
+                // В шапке язык стоит коротким кодом, полные названия видны в списке.
+                egui::ComboBox::from_id_salt("lang").selected_text(chosen.code().to_uppercase()).width(48.0).show_ui(ui, |ui| {
                     for lang in Lang::ALL {
                         ui.selectable_value(&mut chosen, lang, lang.native());
                     }
@@ -785,6 +835,10 @@ impl App {
                         self.busy = true;
                         self.worker.send(Cmd::Undo);
                     }
+                    let has_notes = self.build.as_ref().is_some_and(|b| !b.0.notes.trim().is_empty());
+                    if notes_button(ui, self.tr.t("notes.title"), has_notes) {
+                        self.open_notes();
+                    }
                     if share_button(ui, self.tr.t("share.title")) {
                         self.share.show();
                     }
@@ -794,10 +848,16 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 10.0;
                 }
                 if self.busy && self.build.is_some() {
-                    ui.label(RichText::new(self.tr.t("app.calculating")).color(DIM));
+                    ui.add(egui::Spinner::new().size(14.0).color(DIM)).on_hover_text(self.tr.t("app.calculating"));
                 }
+                controls_start = ui.min_rect().left();
             });
         });
+        // Вкладки доехали до кнопок справа: в следующем кадре шапка рисуется без названия программы.
+        if !self.hide_brand && tabs_end + 10.0 > controls_start {
+            self.hide_brand = true;
+            ui.ctx().request_repaint();
+        }
     }
 
     fn side(&mut self, ui: &mut egui::Ui) {
@@ -1136,6 +1196,28 @@ fn share_button(ui: &mut egui::Ui, hint: &str) -> bool {
     painter.line_segment([at(-3.6, -3.4), at(0.0, -7.0)], stroke);
     painter.line_segment([at(3.6, -3.4), at(0.0, -7.0)], stroke);
     painter.add(egui::Shape::line(vec![at(-6.0, 0.5), at(-6.0, 6.5), at(6.0, 6.5), at(6.0, 0.5)], stroke));
+    response.clicked()
+}
+
+/// Кнопка заметок: лист со строчками. Точка в углу значит, что заметки есть. Возвращает, нажата ли она.
+fn notes_button(ui: &mut egui::Ui, hint: &str, filled: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(0x2a, 0x2a, 0x2c));
+    }
+    let stroke = Stroke::new(1.6, if response.hovered() { INK } else { MID });
+    let sheet = egui::Rect::from_center_size(rect.center(), egui::vec2(12.0, 15.0));
+    painter.rect_stroke(sheet, 2.0, stroke, egui::StrokeKind::Middle);
+    for y in [-3.0, 0.5, 4.0] {
+        let line = Stroke::new(1.2, stroke.color);
+        painter.line_segment([rect.center() + egui::vec2(-3.0, y), rect.center() + egui::vec2(3.0, y)], line);
+    }
+    if filled {
+        painter.circle_filled(rect.center() + egui::vec2(8.5, -8.5), 3.0, WARN);
+    }
     response.clicked()
 }
 

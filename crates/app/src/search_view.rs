@@ -17,6 +17,7 @@ pub enum Hit {
     Tab(Tab),
     OpenCode,
     Share,
+    Notes,
     Undo,
     Redo,
     /// Открыть вещь в этом слоте.
@@ -132,6 +133,7 @@ impl SearchView {
         let actions = [
             (true, "import.open", Hit::OpenCode),
             (true, "share.title", Hit::Share),
+            (true, "notes.title", Hit::Notes),
             (src.undo, "undo.do", Hit::Undo),
             (src.redo, "redo.do", Hit::Redo),
         ];

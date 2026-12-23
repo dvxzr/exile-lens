@@ -293,6 +293,26 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.set_attribute_all(3).unwrap(), 0);
     engine.load_demo().unwrap();
 
+    // Заметки: записываются в билд, переживают код билда и отмену.
+    assert_eq!(engine.summary().unwrap().notes, "");
+    let before = engine.snapshot().unwrap();
+    let note = "Сначала поднять сопротивление холоду.\nПотом искать кольцо на молнию: +30%.";
+    engine.set_notes(note).unwrap();
+    assert_eq!(engine.summary().unwrap().notes, note);
+    let code = engine.export_code().unwrap();
+    engine.load_demo().unwrap();
+    assert_eq!(engine.summary().unwrap().notes, "");
+    engine.load_code(&code).unwrap();
+    assert_eq!(engine.summary().unwrap().notes, note, "заметки лежат в коде билда");
+    let mut notes_history = exile_lens_engine::History::default();
+    assert!(notes_history.record(&engine, before, "notes").unwrap());
+    assert!(notes_history.undo(&engine).unwrap());
+    assert_eq!(engine.summary().unwrap().notes, "");
+    // Цветовые коды PoB в чужих заметках не показываются.
+    engine.set_notes("^xFF0000Важно:^7 брать щит").unwrap();
+    assert_eq!(engine.summary().unwrap().notes, "Важно: брать щит");
+    engine.load_demo().unwrap();
+
     // Отмена: шаг назад возвращает билд целиком, шаг вперёд повторяет изменение.
     let mut history = exile_lens_engine::History::default();
     let start = engine.summary().unwrap();

@@ -26,6 +26,8 @@ pub enum Cmd {
     SetAttr(u32, u32),
     /// Поставить одну характеристику всем взятым узлам характеристик.
     SetAttrAll(u8),
+    /// Записать заметки к билду.
+    SetNotes(String),
     /// Код текущего билда, чтобы поделиться им.
     ExportCode,
     /// Отменить последнее изменение билда.
@@ -111,6 +113,8 @@ pub enum Reply {
     AttrOptions(Box<AttrOptions>),
     /// Код текущего билда.
     Code(String),
+    /// Заметки записаны: их текст, как его теперь хранит билд.
+    Notes(String),
     CraftBases(String, Vec<CraftBase>),
     Crafted {
         slot: String,
@@ -198,6 +202,7 @@ impl Worker {
                     // Перед изменением билда берём снимок: по нему работает «Отменить».
                     let kind = match &cmd {
                         Cmd::Toggle(_) => Some("node"),
+                        Cmd::SetNotes(_) => Some("notes"),
                         Cmd::SetAttr(..) | Cmd::SetAttrAll(_) => Some("attr"),
                         Cmd::Equip(..) => Some("item"),
                         Cmd::Take(_) => Some("take"),
@@ -268,6 +273,10 @@ impl Worker {
                             });
                             send(Reply::History(history.undo_kind(), history.redo_kind()));
                         }
+                        Cmd::SetNotes(text) => send(match engine.set_notes(&text).and_then(|_| engine.summary()) {
+                            Ok(summary) => Reply::Notes(summary.notes),
+                            Err(e) => fail(e),
+                        }),
                         Cmd::ExportCode => send(engine.export_code().map_or_else(&fail, Reply::Code)),
                         Cmd::AttrDefault(attr) => send(match engine.set_attribute_default(attr) {
                             Ok(_) => build(None),

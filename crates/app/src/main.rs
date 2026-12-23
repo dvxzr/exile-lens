@@ -17,6 +17,7 @@ mod gains;
 mod gamedata;
 mod i18n;
 mod items_view;
+mod notes_view;
 mod overview_view;
 mod paths;
 mod search_view;
@@ -78,6 +79,11 @@ fn main() -> Result<()> {
             }
             "--view-back" => start.view_back = true,
             "--undo" => start.undo = true,
+            "--notes" => start.notes = Some(None),
+            "--notes-text" => {
+                let Some(text) = it.next() else { bail!("--notes-text needs the text of the notes") };
+                start.notes = Some(Some(text.clone()));
+            }
             "--share" => start.share = true,
             "--share-save" => {
                 start.share = true;
