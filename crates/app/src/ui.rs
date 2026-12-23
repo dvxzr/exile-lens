@@ -128,10 +128,13 @@ pub fn run(start: Start) -> Result<()> {
             .with_min_inner_size([920.0, 600.0]),
         ..Default::default()
     };
-    // В Windows окно рисуется через DirectX 12 и отдаётся системе как обычное окно рабочего стола.
-    // Иначе на мониторах с переменной частотой (G-Sync, FreeSync) драйвер подстраивает частоту
-    // экрана под наше окно, а оно перерисовывается редко и неровно: экран вокруг начинает мерцать.
-    // Переменная WGPU_BACKEND по-прежнему позволяет выбрать другой способ.
+    // В Windows кадры окна должен собирать сам рабочий стол. Иначе система выводит их на экран
+    // напрямую, и монитор с переменной частотой (G-Sync, FreeSync) идёт за нашим окном: оно молчит,
+    // частота падает, нажатие даёт пару кадров, частота подскакивает, и весь экран мерцает.
+    // Напрямую не выводятся окна, которые умеют быть прозрачными, поэтому окно объявлено таким.
+    // Оно при этом целиком закрашено: прозрачности не видно. Проверено PresentMon: было
+    // «Hardware Composed: Independent Flip», стало «Composed: Flip».
+    // Переменная WGPU_BACKEND по-прежнему позволяет выбрать другой способ рисования.
     #[cfg(windows)]
     {
         use eframe::{egui_wgpu, wgpu};
@@ -141,6 +144,7 @@ pub fn run(start: Start) -> Result<()> {
             setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
         }
         options.wgpu_options.wgpu_setup = egui_wgpu::WgpuSetup::CreateNew(setup);
+        options.viewport = options.viewport.with_transparent(true);
     }
     eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
         .map_err(|e| anyhow!("the window did not open: {e}"))
