@@ -1,0 +1,7 @@
+# The same line endings on every system: text files embedded into the program are parsed by line.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.ttf binary
+*.gz binary
+*.webp binary

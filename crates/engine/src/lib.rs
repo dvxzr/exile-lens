@@ -184,7 +184,8 @@ impl Engine {
         )?;
         self.recalc()?;
         // Вещи примера описаны текстом в том же виде, в каком их копирует игра.
-        for block in DEMO_ITEMS.split("\n---\n") {
+        // Файл мог быть выписан из git с переводами строк Windows.
+        for block in DEMO_ITEMS.replace("\r\n", "\n").split("\n---\n") {
             let (slot, text) = block.trim().split_once('\n').ok_or_else(|| anyhow!("a demo item has no slot line"))?;
             let reason = self.equip_reason(slot.trim(), text)?;
             if reason != "ok" {
