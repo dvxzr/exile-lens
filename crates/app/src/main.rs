@@ -17,6 +17,8 @@ mod gains;
 mod gamedata;
 mod i18n;
 mod items_view;
+mod library;
+mod library_view;
 mod notes_view;
 mod overview_view;
 mod paths;
@@ -83,6 +85,15 @@ fn main() -> Result<()> {
             "--notes-text" => {
                 let Some(text) = it.next() else { bail!("--notes-text needs the text of the notes") };
                 start.notes = Some(Some(text.clone()));
+            }
+            "--builds-dir" => {
+                let Some(dir) = it.next() else { bail!("--builds-dir needs a folder for saved builds") };
+                start.builds_dir = Some(std::path::absolute(PathBuf::from(dir))?);
+            }
+            "--builds" => start.builds = true,
+            "--save-as" => {
+                let Some(name) = it.next() else { bail!("--save-as needs a name for the build") };
+                start.save_as = Some(name.clone());
             }
             "--share" => start.share = true,
             "--share-save" => {

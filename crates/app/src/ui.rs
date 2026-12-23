@@ -14,6 +14,8 @@ use crate::config_view::ConfigView;
 use crate::damage_view::DamageView;
 use crate::i18n::{save_lang, saved_lang, Lang, Tr};
 use crate::items_view::ItemsView;
+use crate::library::{Library, Saved};
+use crate::library_view::LibraryView;
 use crate::notes_view::NotesView;
 use crate::overview_view::{element_color, element_key, Go, OverviewData, OverviewView};
 use crate::paths;
@@ -56,6 +58,12 @@ pub struct Start {
     pub view_back: bool,
     /// Отменить первое же изменение билда, тем же путём, что и кнопка.
     pub undo: bool,
+    /// Папка сохранённых билдов на этот запуск. Со снимком окна без неё библиотека выключена.
+    pub builds_dir: Option<PathBuf>,
+    /// Открыть окно «Мои билды».
+    pub builds: bool,
+    /// Сохранить билд под этим именем, тем же путём, что и кнопка.
+    pub save_as: Option<String>,
     /// Открыть заметки. С текстом сначала записать его в билд, тем же путём, что и окно.
     pub notes: Option<Option<String>>,
     /// Открыть «Поделиться», а с `share_save` ещё и сохранить картинку билда.
@@ -163,6 +171,17 @@ struct App {
     start_search: Option<(String, bool)>,
     search: SearchView,
     share: ShareView,
+    /// Свои билды на диске. Нет при снимке окна без отдельной папки: проверка не трогает билды пользователя.
+    library: Option<Library>,
+    lib_view: LibraryView,
+    /// Номер открытого билда в библиотеке. Такой билд сохраняется сам после каждого изменения.
+    saved_id: Option<String>,
+    /// Чем станет `saved_id`, когда загрузится билд, который сейчас открывается.
+    next_saved: Option<Option<String>>,
+    /// Номер, под которым билд сохранится, когда движок даст ему имя.
+    save_pending: Option<String>,
+    start_builds: bool,
+    start_save_as: Option<String>,
     header_key: Option<(i32, Lang)>,
     hide_brand: bool,
     notes: NotesView,
@@ -197,7 +216,19 @@ impl App {
         let worker = Worker::spawn(paths::pob_root(), paths::user_dir(), move || wake.request_repaint());
         let art_wake = ctx.clone();
         let art = Art::new(move || art_wake.request_repaint());
-        worker.send(start.code.map_or(Cmd::Demo, Cmd::LoadCode));
+        let library = match (&start.builds_dir, &start.screenshot) {
+            (Some(dir), _) => Some(Library::new(dir.clone())),
+            (None, None) => Some(Library::new(paths::data_dir().join("builds"))),
+            (None, Some(_)) => None,
+        };
+        // Без кода в запуске открывается билд, с которым работали в прошлый раз.
+        let last = library.as_ref().filter(|_| start.code.is_none()).and_then(|l| l.get(&l.last()?));
+        let next_saved = last.as_ref().map(|b| Some(b.id.clone()));
+        worker.send(match (start.code, last) {
+            (Some(code), _) => Cmd::LoadCode(code),
+            (None, Some(build)) => Cmd::LoadNamed(build.code, build.name),
+            (None, None) => Cmd::Demo,
+        });
         App {
             worker,
             art,
@@ -256,6 +287,13 @@ impl App {
             start_search: start.search.map(|query| (query, start.search_go)),
             search: SearchView::default(),
             share: ShareView::default(),
+            library,
+            lib_view: LibraryView::default(),
+            saved_id: None,
+            next_saved,
+            save_pending: None,
+            start_builds: start.builds,
+            start_save_as: start.save_as,
             header_key: None,
             hide_brand: false,
             notes: NotesView::default(),
@@ -285,6 +323,12 @@ impl App {
                     match demo {
                         // Загружен другой билд: старое дерево больше не подходит, новое придёт следом.
                         Some(is_demo) => {
+                            if let Some(next) = self.next_saved.take() {
+                                self.saved_id = next;
+                                if let (Some(library), Some(id)) = (&self.library, &self.saved_id) {
+                                    library.set_last(Some(id));
+                                }
+                            }
                             self.tree = None;
                             self.items.reset();
                             self.damage.reset();
@@ -331,6 +375,12 @@ impl App {
                         }
                         Some(None) => self.open_notes(),
                         None => {}
+                    }
+                    if std::mem::take(&mut self.start_builds) {
+                        self.open_library();
+                    }
+                    if let Some(name) = self.start_save_as.take() {
+                        self.save_as(name);
                     }
                     if let Some(save) = self.start_share.take() {
                         self.share.show();
@@ -421,7 +471,26 @@ impl App {
                 Reply::Failed(e) => {
                     self.busy = false;
                     self.error = Some(e);
+                    self.save_pending = None;
+                    // Сохранённый билд не открылся при запуске: показываем пример, ошибка остаётся на экране.
+                    if self.next_saved.take().flatten().is_some() && self.build.is_none() {
+                        self.busy = true;
+                        self.worker.send(Cmd::Demo);
+                    }
                 }
+                Reply::Renamed(name) => {
+                    if let Some((summary, demo)) = &mut self.build {
+                        summary.name = name;
+                        *demo = false;
+                    }
+                    if let Some(id) = self.save_pending.take() {
+                        if let Some(library) = &self.library {
+                            library.set_last(Some(&id));
+                        }
+                        self.saved_id = Some(id);
+                    }
+                }
+                Reply::Changed(code) => self.autosave(code),
             }
         }
     }
@@ -456,7 +525,8 @@ impl App {
             && self.search.settled(self.config.settled())
             && self.start_share.is_none()
             && self.share.settled()
-            && self.start_notes.is_none();
+            && self.start_notes.is_none()
+            && self.save_pending.is_none();
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -516,6 +586,7 @@ impl eframe::App for App {
         self.tree_window(&ctx);
         self.search_window(&ctx);
         self.share_window(&ctx);
+        self.library_window(&ctx);
         if let Some(text) = self.notes.ui(&ctx, &self.tr, self.viewing.is_some()) {
             self.worker.send(Cmd::SetNotes(text));
         }
@@ -614,6 +685,81 @@ impl App {
         }
     }
 
+    fn open_library(&mut self) {
+        let builds = self.library.as_ref().map(Library::list).unwrap_or_default();
+        self.lib_view.show(builds);
+    }
+
+    /// Сохраняет открытый билд в библиотеку под именем. Файл пишется, когда движок вернёт код.
+    fn save_as(&mut self, name: String) {
+        let Some(library) = &self.library else { return };
+        self.save_pending = Some(library.new_id());
+        self.worker.send(Cmd::Rename(name));
+    }
+
+    /// Записывает свой билд на диск после изменения, если он есть в библиотеке.
+    fn autosave(&mut self, code: String) {
+        let (Some(library), Some(id), Some((s, _))) = (&self.library, &self.saved_id, &self.build) else { return };
+        let mut build = Saved {
+            id: id.clone(),
+            name: s.name.clone(),
+            class: s.class.clone(),
+            ascendancy: s.ascendancy.clone(),
+            level: s.level,
+            skill: s.main_skill.clone(),
+            dps: s.stat("CombinedDPS").max(s.stat("TotalDPS")),
+            saved_at: 0,
+            code,
+        };
+        self.lib_view.error = library.save(&mut build).err();
+        if self.lib_view.error.is_some() {
+            // Не получилось записать: открываем окно, чтобы причина была видна.
+            self.lib_view.open = true;
+        }
+        self.lib_view.builds = library.list();
+    }
+
+    /// Окно «Мои билды».
+    fn library_window(&mut self, ctx: &egui::Context) {
+        if !self.lib_view.open {
+            return;
+        }
+        let Some((summary, demo)) = &self.build else { return };
+        let (name, _) = build_title(&self.tr, summary, *demo);
+        let suggestion = if summary.main_skill.is_empty() { name.clone() } else { self.tr.name(&summary.main_skill).to_owned() };
+        let current = crate::library_view::Current {
+            saved_id: self.saved_id.as_deref(),
+            name: &name,
+            suggestion: &suggestion,
+            viewing: self.viewing.is_some(),
+            busy: self.busy,
+        };
+        let wish = self.lib_view.ui(ctx, &self.tr, &current);
+        if let Some(name) = wish.save_as {
+            self.save_as(name);
+        }
+        if let Some(name) = wish.rename {
+            self.worker.send(Cmd::Rename(name));
+        }
+        if let Some(build) = wish.open.and_then(|id| self.library.as_ref()?.get(&id)) {
+            self.busy = true;
+            self.error = None;
+            self.viewing = None;
+            self.next_saved = Some(Some(build.id));
+            self.lib_view.open = false;
+            self.worker.send(Cmd::LoadNamed(build.code, build.name));
+        }
+        if let Some(id) = wish.delete {
+            if let Some(library) = &self.library {
+                self.lib_view.error = library.delete(&id).err();
+                self.lib_view.builds = library.list();
+            }
+            if self.saved_id.as_deref() == Some(id.as_str()) {
+                self.saved_id = None;
+            }
+        }
+    }
+
     fn open_notes(&mut self) {
         let notes = self.build.as_ref().map_or("", |b| b.0.notes.as_str());
         self.notes.show(notes);
@@ -668,6 +814,7 @@ impl App {
             Hit::OpenCode => self.import_open = true,
             Hit::Share => self.share.show(),
             Hit::Notes => self.open_notes(),
+            Hit::Library => self.open_library(),
             Hit::Undo | Hit::Redo => {
                 self.busy = true;
                 self.worker.send(if hit == Hit::Undo { Cmd::Undo } else { Cmd::Redo });
@@ -737,6 +884,7 @@ impl App {
             self.header_key = Some(key);
             self.hide_brand = false;
         }
+        let mut open_library = false;
         let mut tabs_end = 0.0_f32;
         let mut controls_start = f32::MAX;
         ui.horizontal_centered(|ui| {
@@ -753,7 +901,8 @@ impl App {
                     } else {
                         &s.name
                     };
-                    ui.vertical(|ui| {
+                    let unsaved = !*demo && self.saved_id.is_none() && self.viewing.is_none() && self.library.is_some();
+                    let block = ui.vertical(|ui| {
                         ui.add_space(12.0);
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(RichText::new(name).variation("wght", 500.0));
@@ -763,8 +912,19 @@ impl App {
                             format!("{}, {}", self.tr.name(&s.ascendancy), self.tr.name(&s.class))
                         };
                         let line = self.tr.f("app.level", &[("class", &class), ("level", &s.level.to_string())]);
-                        ui.label(RichText::new(line).size(13.0).color(DIM));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.label(RichText::new(line).size(13.0).color(DIM));
+                            if unsaved {
+                                ui.label(RichText::new(self.tr.t("lib.unsaved")).size(13.0).color(WARN));
+                            }
+                        });
                     });
+                    // Нажатие на имя билда открывает «Мои билды».
+                    let click = ui.interact(block.response.rect, egui::Id::unique("build-name"), egui::Sense::click());
+                    if click.on_hover_text(self.tr.t("lib.title")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        open_library = true;
+                    }
                 }
                 None if self.error.is_none() => {
                     ui.label(RichText::new(self.tr.t("app.starting")).color(DIM));
@@ -853,6 +1013,9 @@ impl App {
                 controls_start = ui.min_rect().left();
             });
         });
+        if open_library {
+            self.open_library();
+        }
         // Вкладки доехали до кнопок справа: в следующем кадре шапка рисуется без названия программы.
         if !self.hide_brand && tabs_end + 10.0 > controls_start {
             self.hide_brand = true;
@@ -1149,6 +1312,7 @@ impl App {
                 if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked() {
                     self.busy = true;
                     self.error = None;
+                    self.next_saved = Some(None);
                     self.worker.send(Cmd::LoadCode(self.code.clone()));
                 }
                 if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
@@ -1156,6 +1320,7 @@ impl App {
                 }
                 if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
                     self.busy = true;
+                    self.next_saved = Some(None);
                     self.worker.send(Cmd::Demo);
                 }
             });

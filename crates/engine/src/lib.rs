@@ -247,6 +247,11 @@ impl Engine {
         Ok(Summary { name, class, ascendancy, level: level as u32, main_skill, notes: strip_colors(&notes), stats: map })
     }
 
+    /// Даёт билду имя. В код билда имя не попадает, оно хранится рядом с ним.
+    pub fn set_name(&self, name: &str) -> Result<()> {
+        lx(self.lua.load("build.buildName = ...").call::<()>(name))
+    }
+
     /// Записывает заметки к билду. Они сохраняются в коде билда.
     pub fn set_notes(&self, text: &str) -> Result<()> {
         lx(self

@@ -293,6 +293,14 @@ fn spark_build_survives_export_and_import() {
     assert_eq!(engine.set_attribute_all(3).unwrap(), 0);
     engine.load_demo().unwrap();
 
+    // Имя билда: задаётся отдельно от кода и возвращается при загрузке с именем.
+    engine.set_name("Искра, щит").unwrap();
+    assert_eq!(engine.summary().unwrap().name, "Искра, щит");
+    let code = engine.export_code().unwrap();
+    engine.load_xml(&exile_lens_engine::decode_code(&code).unwrap(), "Другое имя").unwrap();
+    assert_eq!(engine.summary().unwrap().name, "Другое имя");
+    engine.load_demo().unwrap();
+
     // Заметки: записываются в билд, переживают код билда и отмену.
     assert_eq!(engine.summary().unwrap().notes, "");
     let before = engine.snapshot().unwrap();

@@ -8,6 +8,9 @@ An open-source alternative to Path of Building: faster and easier to read.
 
 - The Path of Building 2 engine runs inside the app, so the numbers match the original.
 - Import and export of PoB2 build codes.
+- My builds: a build saved under a name is written to disk after every change and opens again
+  the next time you start the app. The list opens with a click on the build name in the header;
+  builds can be renamed and deleted. A build that is not saved is marked in the header.
 - Overview: class art, damage by type, what holds your damage up and what would raise it,
   a gear grid with the contribution of every item, and a skills table. Clicking a skill makes
   it the main one.
@@ -74,6 +77,11 @@ for nine game languages. There is no open data for Ukrainian and Simplified Chin
 stay English there. Setting names on the conditions screen and the internal names of calculation
 numbers are English too: those are Path of Building texts, not game texts.
 
+## Where your builds are kept
+
+Saved builds live in the app's data folder (`%APPDATA%\Exile Lens\builds` on Windows), one JSON
+file per build with its code inside. Nothing is sent anywhere.
+
 ## Item and gem pictures
 
 Path of Building's data has no pictures of items and gems. The app downloads them from
@@ -104,7 +112,7 @@ and after `cargo clean`.
 | `exile-lens` | a window with the example build |
 | `exile-lens <code or file>` | a window with that build |
 | `exile-lens stats <code or file>` | prints the calculation results without a window |
-| `exile-lens --screenshot <file.png>` | saves a picture of the window and exits |
+| `exile-lens --screenshot <file.png>` | saves a picture of the window and exits; your saved builds are not read or written unless `--builds-dir` is given |
 | `--lang <code>` | language for this run: en, uk, ru, fr, de, es, pt, ja, ko, th, zh-cn, zh-tw |
 | `--tree`, `--hover <node>`, `--take <node>` | for a screenshot: open the tree, show a node's tooltip, take a node |
 | `--damage` | for a screenshot: open the damage breakdown |
@@ -113,6 +121,7 @@ and after `cargo clean`.
 | `--attr-menu <node>` | for a screenshot: open the options of a taken attribute node |
 | `--share`, `--share-save` | for a screenshot: open the share window, save the build card (folder from `EXILE_LENS_SHARE_DIR`, by default Pictures) |
 | `--notes`, `--notes-text <text>` | for a screenshot: open the notes, write this text into the build first |
+| `--builds-dir <folder>`, `--builds`, `--save-as <name>` | for checks: keep saved builds in this folder, open My builds, save the build under a name |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |
 | `--conditions`, `--switch <setting>` | for a screenshot: open combat conditions, turn a switch on |

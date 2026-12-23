@@ -14,6 +14,10 @@ pub enum Cmd {
     /// Билд-пример: чародейка 90 уровня с «Искрой».
     Demo,
     LoadCode(String),
+    /// Открыть сохранённый билд: код и имя.
+    LoadNamed(String, String),
+    /// Дать билду имя. Пример после этого становится своим билдом.
+    Rename(String),
     /// Посмотреть чужой билд из кода. Свой билд откладывается и ждёт возврата.
     View(String),
     /// Вернуть свой билд после просмотра чужого.
@@ -113,6 +117,10 @@ pub enum Reply {
     AttrOptions(Box<AttrOptions>),
     /// Код текущего билда.
     Code(String),
+    /// Билд получил имя.
+    Renamed(String),
+    /// Свой билд изменился: его код для сохранения на диск. При просмотре чужого билда не приходит.
+    Changed(String),
     /// Заметки записаны: их текст, как его теперь хранит билд.
     Notes(String),
     CraftBases(String, Vec<CraftBase>),
@@ -212,9 +220,10 @@ impl Worker {
                     };
                     let before = kind.and_then(|_| engine.snapshot().ok());
                     match cmd {
-                        cmd @ (Cmd::Demo | Cmd::LoadCode(_) | Cmd::View(_) | Cmd::Return) => {
+                        cmd @ (Cmd::Demo | Cmd::LoadCode(_) | Cmd::LoadNamed(..) | Cmd::View(_) | Cmd::Return) => {
                             let (code, name, demo, view) = match cmd {
                                 Cmd::LoadCode(code) => (Some(code), String::new(), false, None),
+                                Cmd::LoadNamed(code, name) => (Some(code), name, false, None),
                                 Cmd::View(code) => (Some(code.clone()), String::new(), false, Some(code)),
                                 Cmd::Return => match &own {
                                     Some((code, name, demo)) => (Some(code.clone()), name.clone(), *demo, None),
@@ -267,12 +276,26 @@ impl Worker {
                         }
                         cmd @ (Cmd::Undo | Cmd::Redo) => {
                             let done = if matches!(cmd, Cmd::Undo) { history.undo(&engine) } else { history.redo(&engine) };
+                            let moved = matches!(done, Ok(true));
                             send(match done {
                                 Ok(_) => build(None),
                                 Err(e) => fail(e),
                             });
                             send(Reply::History(history.undo_kind(), history.redo_kind()));
+                            if moved && own.is_none() {
+                                send(engine.export_code().map_or_else(&fail, Reply::Changed));
+                            }
                         }
+                        Cmd::Rename(name) => match engine.set_name(&name) {
+                            Ok(()) => {
+                                is_demo = false;
+                                send(Reply::Renamed(name));
+                                if own.is_none() {
+                                    send(engine.export_code().map_or_else(&fail, Reply::Changed));
+                                }
+                            }
+                            Err(e) => send(fail(e)),
+                        },
                         Cmd::SetNotes(text) => send(match engine.set_notes(&text).and_then(|_| engine.summary()) {
                             Ok(summary) => Reply::Notes(summary.notes),
                             Err(e) => fail(e),
@@ -387,6 +410,9 @@ impl Worker {
                     if let (Some(kind), Some(before)) = (kind, before) {
                         if history.record(&engine, before, kind).unwrap_or(false) {
                             send(Reply::History(history.undo_kind(), history.redo_kind()));
+                            if own.is_none() {
+                                send(engine.export_code().map_or_else(&fail, Reply::Changed));
+                            }
                         }
                     }
                 }

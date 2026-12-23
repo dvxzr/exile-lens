@@ -18,6 +18,7 @@ pub enum Hit {
     OpenCode,
     Share,
     Notes,
+    Library,
     Undo,
     Redo,
     /// Открыть вещь в этом слоте.
@@ -134,6 +135,7 @@ impl SearchView {
             (true, "import.open", Hit::OpenCode),
             (true, "share.title", Hit::Share),
             (true, "notes.title", Hit::Notes),
+            (true, "lib.title", Hit::Library),
             (src.undo, "undo.do", Hit::Undo),
             (src.redo, "redo.do", Hit::Redo),
         ];
