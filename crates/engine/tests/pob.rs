@@ -41,6 +41,42 @@ fn spark_build_survives_export_and_import() {
     assert_eq!((demo.class.as_str(), demo.level, demo.main_skill.as_str()), ("Sorceress", 90, "Spark"));
     assert!(demo.stat("Life") > spark.stat("Life"), "на 90 уровне здоровья больше, чем на первом");
     assert!(demo.stat("TotalDPS") > spark.stat("TotalDPS") * 2.0, "вещи примера поднимают урон");
+    // Сборка вещи: базы для слота, свойства с уровнями, обещанная прибавка сбывается.
+    use exile_lens_engine::CraftPick;
+    let bases = engine.craft_bases("Weapon 1").unwrap();
+    assert!(bases.len() > 50 && bases.iter().any(|b| b.name == "Siphoning Wand" && b.kind == "Wand"));
+    assert!(bases.iter().any(|b| b.phys_max.is_some()), "у оружия с атакой есть урон");
+    assert!(engine.craft_bases("Ring 1").unwrap().iter().all(|b| b.kind == "Ring"));
+    let empty = engine.craft("Weapon 1", "Siphoning Wand", &[]).unwrap();
+    assert!(empty.families.len() > 20 && empty.families.iter().any(|f| f.prefix) && empty.families.iter().any(|f| !f.prefix));
+    let more =
+        empty.families.iter().find(|f| f.tiers[0].text.ends_with("% more Spell Damage")).expect("у жезла есть «больше урона от чар»");
+    assert!(more.tiers.len() >= 5 && more.tiers.windows(2).all(|w| w[0].level >= w[1].level), "первый уровень лучший");
+    let promised = more.gain.iter().find(|c| c.key == "CombinedDPS").expect("свойство меняет урон").clone();
+    let pick = CraftPick { id: more.tiers[0].id.clone(), range: 0.5 };
+    let one = engine.craft("Weapon 1", "Siphoning Wand", std::slice::from_ref(&pick)).unwrap();
+    assert_eq!(one.families.iter().find(|f| f.key == more.key).unwrap().chosen, Some(1));
+    assert!(one.raw.contains("more Spell Damage"), "{}", one.raw);
+    // Примерка собранной вещи даёт тот же урон, что обещало свойство.
+    let worn = engine.try_item("Weapon 1", &one.raw).unwrap();
+    let got = worn.changes.iter().find(|c| c.key == "CombinedDPS").unwrap().after;
+    assert!((got / promised.after - 1.0).abs() < 1e-9, "обещано {}, вышло {got}", promised.after);
+    // Три префикса занимают все места: остальные префиксы недоступны, суффиксы доступны.
+    let prefixes: Vec<CraftPick> =
+        empty.families.iter().filter(|f| f.prefix).take(3).map(|f| CraftPick { id: f.tiers[0].id.clone(), range: 1.0 }).collect();
+    let full = engine.craft("Weapon 1", "Siphoning Wand", &prefixes).unwrap();
+    assert!(full.families.iter().filter(|f| f.prefix && f.chosen.is_none()).all(|f| f.blocked && f.gain.is_empty()));
+    assert!(full.families.iter().any(|f| !f.prefix && !f.blocked));
+    assert!(engine.equip_item("Weapon 1", &full.raw).unwrap());
+    assert_eq!(engine.item_detail("Weapon 1").unwrap().lines.len(), 3);
+    let best = engine.craft_best("Weapon 1", "Siphoning Wand").unwrap();
+    assert!(best.len() >= 4 && best.len() <= 6, "{best:?}");
+    let best_item = engine.craft("Weapon 1", "Siphoning Wand", &best).unwrap();
+    let best_dps = engine.try_item("Weapon 1", &best_item.raw).unwrap().changes.iter().find(|c| c.key == "CombinedDPS").unwrap().after;
+    assert!(best_dps > got, "вещь, заполненная по урону, сильнее вещи с одним свойством: {best_dps} и {got}");
+    assert!(engine.craft("Weapon 1", "No Such Base", &[]).is_err());
+    engine.load_demo().unwrap();
+
     // Условия боя: показаны только относящиеся к билду, эффект переключателя сбывается.
     let cfg = engine.config().unwrap();
     assert!(cfg.total > 400 && cfg.options.len() > 20 && cfg.options.len() < cfg.total / 2, "{} из {}", cfg.options.len(), cfg.total);

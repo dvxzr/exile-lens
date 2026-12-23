@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use exile_lens_engine::{
-    build_icon_sheets, CodeError, Comparison, ConfigOptions, DamageBreakdown, Engine, IconRef, IconSheet, ItemDetail, NodePreview,
-    SlotInfo, Summary, Tree, TreeState,
+    build_icon_sheets, CodeError, Comparison, ConfigOptions, CraftBase, CraftPick, Crafted, DamageBreakdown, Engine, IconRef, IconSheet,
+    ItemDetail, NodePreview, SlotInfo, Summary, Tree, TreeState,
 };
 
 pub enum Cmd {
@@ -33,6 +33,12 @@ pub enum Cmd {
     Take(String),
     /// Прочитать условия боя.
     Config,
+    /// Базы вещей для слота.
+    CraftBases(String),
+    /// Собрать вещь: слот, база и выбранные свойства.
+    Craft(String, String, Vec<CraftPick>),
+    /// Заполнить вещь свойствами по урону: слот и база.
+    CraftFill(String, String),
     /// Поменять настройку: имя и значение.
     SetConfig(String, serde_json::Value),
 }
@@ -58,6 +64,13 @@ pub enum Reply {
     Damage(Box<DamageBreakdown>),
     Compared(Box<Comparison>),
     Config(Box<ConfigOptions>),
+    CraftBases(String, Vec<CraftBase>),
+    Crafted {
+        slot: String,
+        crafted: Box<Crafted>,
+        trial: Box<ItemDetail>,
+    },
+    CraftFilled(String, Vec<CraftPick>),
     /// Сравнить не удалось.
     CompareFailed(Failure),
     Preview {
@@ -161,6 +174,21 @@ impl Worker {
                         }),
                         Cmd::Take(part) => send(match engine.take_part(&part) {
                             Ok(_) => build(None),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::CraftBases(slot) => send(match engine.craft_bases(&slot) {
+                            Ok(bases) => Reply::CraftBases(slot, bases),
+                            Err(e) => fail(e),
+                        }),
+                        Cmd::Craft(slot, base, picks) => {
+                            let done = engine.craft(&slot, &base, &picks).and_then(|c| Ok((engine.try_item(&slot, &c.raw)?, c)));
+                            send(match done {
+                                Ok((trial, crafted)) => Reply::Crafted { slot, crafted: Box::new(crafted), trial: Box::new(trial) },
+                                Err(e) => fail(e),
+                            })
+                        }
+                        Cmd::CraftFill(slot, base) => send(match engine.craft_best(&slot, &base) {
+                            Ok(picks) => Reply::CraftFilled(slot, picks),
                             Err(e) => fail(e),
                         }),
                         Cmd::Config => send(engine.config().map_or_else(&fail, |c| Reply::Config(Box::new(c)))),

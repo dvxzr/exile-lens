@@ -10,6 +10,7 @@
 
 mod compare_view;
 mod config_view;
+mod craft_view;
 mod damage_view;
 mod gains;
 mod i18n;
@@ -40,6 +41,11 @@ fn main() -> Result<()> {
             }
             "--tree" => start.tree = true,
             "--items" => start.items = true,
+            "--craft" => {
+                let Some(base) = it.next() else { bail!("--craft needs a base name, for example \"Siphoning Wand\"") };
+                start.craft_base = Some(base.clone());
+            }
+            "--craft-fill" => start.craft_fill = true,
             "--damage" => start.damage = true,
             "--conditions" => start.conditions = true,
             "--switch" => {
@@ -78,7 +84,7 @@ fn main() -> Result<()> {
                 start.hover = Some(id);
             }
             other if other.starts_with('-') => {
-                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --conditions, --switch <setting>, --compare <code or file>, --take-part <part>, --items, --slot <name>, --try <item text or file>")
+                bail!("unknown option \"{other}\". Available: <code or file>, stats <code or file>, --lang <code>, --screenshot <file.png>, --tree, --hover <node>, --take <node>, --damage, --conditions, --switch <setting>, --compare <code or file>, --take-part <part>, --items, --craft <base>, --craft-fill, --slot <name>, --try <item text or file>")
             }
             source => start.code = Some(read_code(source)?),
         }

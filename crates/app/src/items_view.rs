@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Stroke};
 use exile_lens_engine::{ItemDetail, SlotInfo, StatChange};
 
+use crate::craft_view::{self, CraftPanel};
 use crate::gains::changes;
 use crate::i18n::Tr;
 use crate::ui::{display, DIM, FIELD, INK, LINE, MID, PANEL, UP, WARN};
@@ -14,6 +15,7 @@ pub struct Wish {
     pub detail: Option<String>,
     pub try_item: Option<(String, String)>,
     pub equip: Option<(String, String)>,
+    pub craft: craft_view::Wish,
 }
 
 pub struct ItemsView {
@@ -31,6 +33,9 @@ pub struct ItemsView {
     pub try_now: bool,
     /// Примерка только что посчитана: прокрутить к ней.
     show_trial: bool,
+    /// Вместо надетой вещи показана сборка своей.
+    pub craft_mode: bool,
+    pub craft: CraftPanel,
 }
 
 impl Default for ItemsView {
@@ -47,6 +52,8 @@ impl Default for ItemsView {
             trial_asked: false,
             try_now: false,
             show_trial: false,
+            craft_mode: false,
+            craft: CraftPanel::default(),
         }
     }
 }
@@ -82,6 +89,7 @@ impl ItemsView {
         self.detail_asked = false;
         self.trial = None;
         self.trial_asked = false;
+        self.craft.invalidate();
     }
 
     /// Загружен другой билд: старые вещи показывать нельзя.
@@ -110,10 +118,13 @@ impl ItemsView {
 
     /// Всё, что должно быть на экране, уже посчитано.
     pub fn settled(&self) -> bool {
+        if self.craft_mode {
+            return self.slots.is_some() && self.craft.settled();
+        }
         self.slots.is_some() && self.detail.is_some() && (!self.trial_asked || self.trial.is_some()) && !self.try_now && !self.show_trial
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Wish {
+    pub fn ui(&mut self, ui: &mut egui::Ui, tr: &Tr, busy: bool) -> Wish {
         let mut wish = Wish::default();
         if !self.slots_asked {
             self.slots_asked = true;
@@ -158,6 +169,19 @@ impl ItemsView {
 
         egui::ScrollArea::vertical().id_salt("card").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(640.0));
+            ui.horizontal(|ui| {
+                for (mode, key) in [(false, "items.mode_worn"), (true, "items.mode_craft")] {
+                    if ui.selectable_label(self.craft_mode == mode, tr.t(key)).clicked() {
+                        self.craft_mode = mode;
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            if self.craft_mode {
+                wish.craft = self.craft.ui(ui, tr, &self.selected, busy);
+                ui.add_space(20.0);
+                return;
+            }
             match &self.detail {
                 None => {
                     ui.label(RichText::new(tr.t("items.loading")).color(DIM));
@@ -275,7 +299,7 @@ fn gains_block(ui: &mut egui::Ui, tr: &Tr, list: &[StatChange], nothing: &str) {
 }
 
 /// Карточка вещи: название, что она даёт, собственные показатели и строки с вкладом каждой.
-fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &str) {
+pub fn card(ui: &mut egui::Ui, tr: &Tr, d: &ItemDetail, title: &str, nothing: &str) {
     let (rarity_key, color) = rarity(&d.rarity);
     ui.label(RichText::new(tr.t(slot_key(&d.slot))).size(13.0).color(DIM));
     ui.label(RichText::new(&d.name).family(display()).size(22.0).color(color).variation("wght", 500.0));

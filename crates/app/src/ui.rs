@@ -51,6 +51,9 @@ pub struct Start {
     /// Открыть условия боя и сразу включить этот переключатель.
     pub conditions: bool,
     pub switch: Option<String>,
+    /// Открыть сборку своей вещи с этой базой и сразу заполнить её по урону.
+    pub craft_base: Option<String>,
+    pub craft_fill: bool,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -156,6 +159,11 @@ impl App {
                 if let Some(slot) = start.slot {
                     items.selected = slot;
                 }
+                if let Some(base) = start.craft_base.clone() {
+                    items.craft_mode = true;
+                    items.craft.base = Some(base);
+                    items.craft.fill_now = start.craft_fill;
+                }
                 if let Some(text) = start.try_text {
                     items.try_text = text;
                     items.try_now = true;
@@ -168,7 +176,7 @@ impl App {
             start_switch: start.switch,
             tab: if start.tree {
                 Tab::Tree
-            } else if start.items {
+            } else if start.items || start.craft_base.is_some() {
                 Tab::Items
             } else if start.damage {
                 Tab::Damage
@@ -242,6 +250,9 @@ impl App {
                 Reply::Slots(slots) => self.items.set_slots(slots),
                 Reply::Item(detail) => self.items.set_detail(detail),
                 Reply::Trial(detail) => self.items.set_trial(detail),
+                Reply::CraftBases(slot, bases) => self.items.craft.set_bases(&slot, bases),
+                Reply::Crafted { slot, crafted, trial } => self.items.craft.set_crafted(&slot, *crafted, *trial),
+                Reply::CraftFilled(slot, picks) => self.items.craft.set_picks(&slot, picks),
                 Reply::Damage(data) => self.damage.set(*data),
                 Reply::Config(data) => {
                     self.config.set(*data);
@@ -513,7 +524,20 @@ impl App {
             return;
         }
         if self.tab == Tab::Items {
-            let wish = self.items.ui(ui, &self.tr);
+            let wish = self.items.ui(ui, &self.tr, self.busy);
+            if let Some(slot) = wish.craft.bases {
+                self.worker.send(Cmd::CraftBases(slot));
+            }
+            if let Some((slot, base, picks)) = wish.craft.craft {
+                self.worker.send(Cmd::Craft(slot, base, picks));
+            }
+            if let Some((slot, base)) = wish.craft.fill {
+                self.worker.send(Cmd::CraftFill(slot, base));
+            }
+            if let Some((slot, raw)) = wish.craft.equip {
+                self.busy = true;
+                self.worker.send(Cmd::Equip(slot, raw));
+            }
             if wish.slots {
                 self.worker.send(Cmd::Slots);
             }
