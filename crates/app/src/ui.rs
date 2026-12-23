@@ -125,7 +125,8 @@ pub fn run(start: Start) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Exile Lens")
             .with_inner_size([1280.0, start.height.unwrap_or(800.0)])
-            .with_min_inner_size([920.0, 600.0]),
+            .with_min_inner_size([920.0, 600.0])
+            .with_icon(icon()),
         ..Default::default()
     };
     // В Windows кадры окна должен собирать сам рабочий стол. Иначе система выводит их на экран
@@ -144,10 +145,105 @@ pub fn run(start: Start) -> Result<()> {
             setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
         }
         options.wgpu_options.wgpu_setup = egui_wgpu::WgpuSetup::CreateNew(setup);
-        options.viewport = options.viewport.with_transparent(true);
+        // Системной полосы с заголовком нет: кнопки окна стоят в шапке программы.
+        options.viewport = options.viewport.with_transparent(true).with_decorations(false);
     }
     eframe::run_native("Exile Lens", options, Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, start)))))
         .map_err(|e| anyhow!("the window did not open: {e}"))
+}
+
+/// Значок программы для окна и панели задач.
+fn icon() -> egui::IconData {
+    match image::load_from_memory_with_format(include_bytes!("../assets/icon.png"), image::ImageFormat::Png) {
+        Ok(picture) => {
+            let picture = picture.to_rgba8();
+            egui::IconData { width: picture.width(), height: picture.height(), rgba: picture.into_raw() }
+        }
+        Err(_) => egui::IconData::default(),
+    }
+}
+
+/// У окна своя шапка вместо системной полосы. Пока так только в Windows.
+const OWN_FRAME: bool = cfg!(windows);
+
+/// Кнопки окна в шапке: свернуть, развернуть, закрыть. Стоят у правого края.
+fn window_buttons(ui: &mut egui::Ui) {
+    if !OWN_FRAME {
+        return;
+    }
+    let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+    let space = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = 0.0;
+    for kind in 0..3 {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(44.0, 32.0), egui::Sense::click());
+        let label = ["Close", "Maximize", "Minimize"][kind];
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        let hot = response.hovered();
+        if hot {
+            let fill = if kind == 0 { Color32::from_rgb(0xc4, 0x2b, 0x1c) } else { Color32::from_rgb(0x24, 0x24, 0x27) };
+            ui.painter().rect_filled(rect, 7.0, fill);
+        }
+        let stroke = Stroke::new(1.1, if hot { INK } else { MID });
+        let c = rect.center();
+        let h = 5.0;
+        let p = ui.painter();
+        match kind {
+            0 => {
+                p.line_segment([c + egui::vec2(-h, -h), c + egui::vec2(h, h)], stroke);
+                p.line_segment([c + egui::vec2(-h, h), c + egui::vec2(h, -h)], stroke);
+            }
+            1 if maximized => {
+                // Два квадрата: окно развёрнуто, нажатие вернёт прежний размер.
+                let front = egui::Rect::from_min_size(c + egui::vec2(-h, -h + 2.0), egui::vec2(h * 2.0 - 2.0, h * 2.0 - 2.0));
+                p.rect_stroke(front.translate(egui::vec2(2.0, -2.0)), 1.5, stroke, egui::StrokeKind::Middle);
+                p.rect_filled(front, 1.5, if hot { Color32::from_rgb(0x24, 0x24, 0x27) } else { BG });
+                p.rect_stroke(front, 1.5, stroke, egui::StrokeKind::Middle);
+            }
+            1 => {
+                p.rect_stroke(egui::Rect::from_center_size(c, egui::vec2(h * 2.0, h * 2.0)), 1.5, stroke, egui::StrokeKind::Middle);
+            }
+            _ => {
+                p.line_segment([c + egui::vec2(-h, 0.0), c + egui::vec2(h, 0.0)], stroke);
+            }
+        }
+        if response.clicked() {
+            ui.ctx().send_viewport_cmd(match kind {
+                0 => egui::ViewportCommand::Close,
+                1 => egui::ViewportCommand::Maximized(!maximized),
+                _ => egui::ViewportCommand::Minimized(true),
+            });
+        }
+    }
+    ui.spacing_mut().item_spacing.x = space;
+    ui.add_space(6.0);
+}
+
+/// Края окна без системной рамки: у края указатель становится стрелкой размера, нажатие тянет край.
+fn resize_edges(ctx: &egui::Context) {
+    use egui::viewport::ResizeDirection as D;
+    if !OWN_FRAME || ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        return;
+    }
+    const GRIP: f32 = 5.0;
+    let area = ctx.content_rect();
+    let Some(at) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let (left, right) = (at.x < area.left() + GRIP, at.x > area.right() - GRIP);
+    let (top, bottom) = (at.y < area.top() + GRIP, at.y > area.bottom() - GRIP);
+    let (direction, cursor) = match (left, right, top, bottom) {
+        (true, _, true, _) => (D::NorthWest, egui::CursorIcon::ResizeNwSe),
+        (_, true, true, _) => (D::NorthEast, egui::CursorIcon::ResizeNeSw),
+        (true, _, _, true) => (D::SouthWest, egui::CursorIcon::ResizeNeSw),
+        (_, true, _, true) => (D::SouthEast, egui::CursorIcon::ResizeNwSe),
+        (true, ..) => (D::West, egui::CursorIcon::ResizeHorizontal),
+        (_, true, ..) => (D::East, egui::CursorIcon::ResizeHorizontal),
+        (_, _, true, _) => (D::North, egui::CursorIcon::ResizeVertical),
+        (_, _, _, true) => (D::South, egui::CursorIcon::ResizeVertical),
+        _ => return,
+    };
+    ctx.set_cursor_icon(cursor);
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+    }
 }
 
 /// Карточка: плитка с кромкой, в которой лежит один смысловой блок.
@@ -724,8 +820,9 @@ impl eframe::App for App {
         egui::Panel::top("top")
             .exact_size(64.0)
             .show_separator_line(true)
-            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 0)))
+            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 24, right: if OWN_FRAME { 8 } else { 24 }, top: 0, bottom: 0 }))
             .show(ui, |ui| self.top(ui));
+        resize_edges(&ctx);
         if self.viewing.is_some() && !self.home {
             egui::Panel::top("viewing")
                 .exact_size(48.0)
@@ -1165,6 +1262,18 @@ impl App {
             self.short_import = false;
             self.narrow_name = false;
         }
+        if OWN_FRAME {
+            // Шапка заменяет системную полосу: за пустое место окно тащат, двойное нажатие разворачивает.
+            ui.style_mut().interaction.selectable_labels = false;
+            let bar = ui.max_rect().expand2(egui::vec2(24.0, 0.0));
+            let drag = ui.interact(bar, egui::Id::unique("window-drag"), egui::Sense::click_and_drag());
+            if drag.double_clicked() {
+                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            } else if drag.drag_started_by(egui::PointerButton::Primary) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+        }
         let mut picked: Option<MenuItem> = None;
         let mut tabs_end = 0.0_f32;
         let mut controls_start = f32::MAX;
@@ -1175,7 +1284,10 @@ impl App {
             }
             if self.home {
                 // На стартовом экране в шапке только язык: билда ещё нет.
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.language(ui));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    window_buttons(ui);
+                    self.language(ui);
+                });
                 return;
             }
             match &self.build {
@@ -1273,6 +1385,7 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                window_buttons(ui);
                 self.language(ui);
                 if self.build.is_some() {
                     ui.spacing_mut().item_spacing.x = 4.0;

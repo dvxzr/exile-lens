@@ -1,0 +1,58 @@
+name: Release
+
+# A tag like v0.1.0 builds the program, packs it with the Path of Building 2 engine
+# and publishes a GitHub release with the archive.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Check that the tag matches the version
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME, but Cargo.toml says $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+      - name: Provide make for LuaJIT
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          cp "$(command -v mingw32-make)" "$RUNNER_TEMP/tools/make.exe"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+        env:
+          EXILE_LENS_NO_ART: "1"
+      - run: cargo build --release -p exile-lens
+      - name: Pack
+        run: python tools/package.py target/release/exile-lens.exe exile-lens-${{ env.VERSION }}-windows-x64
+      - name: Checksum
+        shell: bash
+        run: cd dist && sha256sum exile-lens-$VERSION-windows-x64.zip > exile-lens-$VERSION-windows-x64.zip.sha256
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/exile-lens-$VERSION-windows-x64.zip" \
+            "dist/exile-lens-$VERSION-windows-x64.zip.sha256" \
+            --title "Exile Lens $VERSION" \
+            --notes-file docs/release-notes.md
