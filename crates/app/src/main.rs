@@ -91,6 +91,7 @@ fn main() -> Result<()> {
                 start.builds_dir = Some(std::path::absolute(PathBuf::from(dir))?);
             }
             "--builds" => start.builds = true,
+            "--replace-demo" => start.replace_demo = true,
             "--save-as" => {
                 let Some(name) = it.next() else { bail!("--save-as needs a name for the build") };
                 start.save_as = Some(name.clone());

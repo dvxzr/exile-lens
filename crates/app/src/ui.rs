@@ -62,6 +62,8 @@ pub struct Start {
     pub builds_dir: Option<PathBuf>,
     /// Открыть окно «Мои билды».
     pub builds: bool,
+    /// После первого изменения попросить открыть пример: проверка вопроса о несохранённом билде.
+    pub replace_demo: bool,
     /// Сохранить билд под этим именем, тем же путём, что и кнопка.
     pub save_as: Option<String>,
     /// Открыть заметки. С текстом сначала записать его в билд, тем же путём, что и окно.
@@ -146,6 +148,14 @@ fn setup(ctx: &egui::Context) {
     });
 }
 
+/// Действие, после которого открытый билд пропадает.
+enum Replace {
+    Code(String),
+    Demo,
+    Saved(String),
+    Quit,
+}
+
 struct App {
     worker: Worker,
     art: Art,
@@ -181,6 +191,17 @@ struct App {
     /// Номер, под которым билд сохранится, когда движок даст ему имя.
     save_pending: Option<String>,
     start_builds: bool,
+    /// У своего несохранённого билда есть изменения: перед его заменой и выходом программа спрашивает.
+    dirty: bool,
+    /// Действие, которое ждёт ответа на вопрос о несохранённом билде, и имя для сохранения.
+    ask: Option<Replace>,
+    ask_name: String,
+    /// Действие, которое выполнится, когда билд запишется на диск.
+    after_save: Option<Replace>,
+    /// Действие на следующий кадр.
+    todo: Option<Replace>,
+    allow_close: bool,
+    start_replace_demo: bool,
     start_save_as: Option<String>,
     header_key: Option<(i32, Lang)>,
     hide_brand: bool,
@@ -293,6 +314,13 @@ impl App {
             next_saved,
             save_pending: None,
             start_builds: start.builds,
+            dirty: false,
+            ask: None,
+            ask_name: String::new(),
+            after_save: None,
+            todo: None,
+            allow_close: false,
+            start_replace_demo: start.replace_demo,
             start_save_as: start.save_as,
             header_key: None,
             hide_brand: false,
@@ -324,6 +352,7 @@ impl App {
                         // Загружен другой билд: старое дерево больше не подходит, новое придёт следом.
                         Some(is_demo) => {
                             if let Some(next) = self.next_saved.take() {
+                                self.dirty = false;
                                 self.saved_id = next;
                                 if let (Some(library), Some(id)) = (&self.library, &self.saved_id) {
                                     library.set_last(Some(id));
@@ -484,13 +513,22 @@ impl App {
                         *demo = false;
                     }
                     if let Some(id) = self.save_pending.take() {
+                        self.dirty = false;
                         if let Some(library) = &self.library {
                             library.set_last(Some(&id));
                         }
                         self.saved_id = Some(id);
                     }
                 }
-                Reply::Changed(code) => self.autosave(code),
+                Reply::Changed(code) => {
+                    if self.saved_id.is_none() {
+                        self.dirty = true;
+                    }
+                    self.autosave(code);
+                    if self.dirty && std::mem::take(&mut self.start_replace_demo) {
+                        self.replace(ctx, Replace::Demo);
+                    }
+                }
             }
         }
     }
@@ -526,7 +564,8 @@ impl App {
             && self.start_share.is_none()
             && self.share.settled()
             && self.start_notes.is_none()
-            && self.save_pending.is_none();
+            && self.save_pending.is_none()
+            && !self.start_replace_demo;
         if (self.build.is_some() && tree_ready) || self.error.is_some() {
             shot.frames_ready += 1;
         }
@@ -562,6 +601,15 @@ impl eframe::App for App {
         if self.tab == Tab::Overview && !self.busy && self.overview.wants_suggestions() {
             self.worker.send(Cmd::Suggest);
         }
+        if let Some(action) = self.todo.take() {
+            self.do_replace(&ctx, action);
+        }
+        // Окно закрывают с несохранённым билдом: сначала вопрос. При снимке окна программа закрывается сама.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.at_risk() && self.shot.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.replace(&ctx, Replace::Quit);
+        }
+        self.ask_window(&ctx);
         self.shortcuts(&ctx);
         self.screenshot(&ctx);
 
@@ -685,6 +733,103 @@ impl App {
         }
     }
 
+    /// Пропадут ли изменения, если открытый свой билд заменить или закрыть программу.
+    fn at_risk(&self) -> bool {
+        self.dirty && self.saved_id.is_none() && self.library.is_some()
+    }
+
+    /// Заменяет открытый билд. Если в нём есть несохранённые изменения, сначала спрашивает.
+    fn replace(&mut self, ctx: &egui::Context, action: Replace) {
+        if !self.at_risk() {
+            return self.do_replace(ctx, action);
+        }
+        self.ask_name = match &self.build {
+            Some((s, _)) if !s.main_skill.is_empty() => self.tr.name(&s.main_skill).to_owned(),
+            _ => String::new(),
+        };
+        self.ask = Some(action);
+    }
+
+    fn do_replace(&mut self, ctx: &egui::Context, action: Replace) {
+        let cmd = match action {
+            Replace::Quit => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            Replace::Code(code) => {
+                self.next_saved = Some(None);
+                Cmd::LoadCode(code)
+            }
+            Replace::Demo => {
+                self.next_saved = Some(None);
+                Cmd::Demo
+            }
+            Replace::Saved(id) => {
+                let Some(build) = self.library.as_ref().and_then(|l| l.get(&id)) else { return };
+                self.next_saved = Some(Some(build.id));
+                Cmd::LoadNamed(build.code, build.name)
+            }
+        };
+        self.busy = true;
+        self.error = None;
+        self.viewing = None;
+        self.worker.send(cmd);
+    }
+
+    /// Вопрос о несохранённом билде: сохранить и продолжить, продолжить без сохранения или остаться.
+    fn ask_window(&mut self, ctx: &egui::Context) {
+        if self.ask.is_none() {
+            return;
+        }
+        let frame = Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(14).inner_margin(Margin::same(18));
+        // Чужой билд на просмотре сохранить в свои нельзя: остаётся продолжить или остаться.
+        let can_save = self.viewing.is_none() && !self.busy;
+        let (mut save, mut drop, mut cancel) = (false, false, false);
+        let tr = &self.tr;
+        let name = &mut self.ask_name;
+        let modal = egui::Modal::new(egui::Id::unique("ask-unsaved")).frame(frame).show(ctx, |ui| {
+            ui.set_width(520.0);
+            ui.label(RichText::new(tr.t("lib.ask_title")).family(display()).size(19.0).variation("wght", 500.0));
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr.t("lib.ask_text")).color(MID));
+            ui.add_space(10.0);
+            if can_save {
+                ui.add(
+                    egui::TextEdit::singleline(name)
+                        .hint_text(tr.t("lib.name_hint"))
+                        .desired_width(f32::INFINITY)
+                        .background_color(FIELD)
+                        .margin(Margin::symmetric(10, 7)),
+                );
+                ui.add_space(8.0);
+            }
+            ui.horizontal(|ui| {
+                if can_save && ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr.t("lib.ask_save"))).clicked() {
+                    save = true;
+                }
+                if ui.button(RichText::new(tr.t("lib.ask_drop")).color(WARN)).clicked() {
+                    drop = true;
+                }
+                if ui.button(tr.t("lib.ask_cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if save {
+            self.after_save = self.ask.take();
+            let name = self.ask_name.trim().to_owned();
+            self.save_as(name);
+        } else if drop {
+            if let Some(action) = self.ask.take() {
+                self.dirty = false;
+                self.do_replace(ctx, action);
+            }
+        } else if cancel || modal.should_close() {
+            self.ask = None;
+        }
+    }
+
     fn open_library(&mut self) {
         let builds = self.library.as_ref().map(Library::list).unwrap_or_default();
         self.lib_view.show(builds);
@@ -713,8 +858,11 @@ impl App {
         };
         self.lib_view.error = library.save(&mut build).err();
         if self.lib_view.error.is_some() {
-            // Не получилось записать: открываем окно, чтобы причина была видна.
+            // Не получилось записать: открываем окно, чтобы причина была видна. Отложенное действие отменяется.
             self.lib_view.open = true;
+            self.after_save = None;
+        } else {
+            self.todo = self.after_save.take();
         }
         self.lib_view.builds = library.list();
     }
@@ -741,13 +889,9 @@ impl App {
         if let Some(name) = wish.rename {
             self.worker.send(Cmd::Rename(name));
         }
-        if let Some(build) = wish.open.and_then(|id| self.library.as_ref()?.get(&id)) {
-            self.busy = true;
-            self.error = None;
-            self.viewing = None;
-            self.next_saved = Some(Some(build.id));
+        if let Some(id) = wish.open {
             self.lib_view.open = false;
-            self.worker.send(Cmd::LoadNamed(build.code, build.name));
+            self.replace(ctx, Replace::Saved(id));
         }
         if let Some(id) = wish.delete {
             if let Some(library) = &self.library {
@@ -1310,18 +1454,15 @@ impl App {
             ui.horizontal(|ui| {
                 let ready = !self.code.trim().is_empty() && !self.busy;
                 if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.load"))).clicked() {
-                    self.busy = true;
-                    self.error = None;
-                    self.next_saved = Some(None);
-                    self.worker.send(Cmd::LoadCode(self.code.clone()));
+                    let ctx = ui.ctx().clone();
+                    self.replace(&ctx, Replace::Code(self.code.clone()));
                 }
                 if ui.add_enabled(ready, egui::Button::new(self.tr.t("import.view"))).clicked() {
                     self.view(self.code.clone());
                 }
                 if ui.button(self.tr.t("import.example")).clicked() && !self.busy {
-                    self.busy = true;
-                    self.next_saved = Some(None);
-                    self.worker.send(Cmd::Demo);
+                    let ctx = ui.ctx().clone();
+                    self.replace(&ctx, Replace::Demo);
                 }
             });
         });

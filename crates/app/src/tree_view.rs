@@ -91,6 +91,8 @@ pub struct TreeView {
     attr_default: u8,
     /// Взятые гнёзда самоцветов и название самоцвета в каждом, пустое у свободного.
     sockets: HashMap<u32, String>,
+    /// Радиусы самоцветов: гнездо, внутренняя и внешняя граница в координатах дерева.
+    rings: Vec<(u32, f32, f32)>,
     /// Открытое окно вариантов узла характеристики.
     menu: Option<AttrOptions>,
     /// Для какого языка собран текст поиска.
@@ -169,6 +171,7 @@ impl TreeView {
             attrs: state.attrs.iter().copied().collect(),
             attr_default: state.attr_default,
             sockets: state.sockets.iter().cloned().collect(),
+            rings: state.rings.clone(),
             menu: None,
             text_lang: None,
             overlay: None,
@@ -184,6 +187,7 @@ impl TreeView {
         self.attrs = state.attrs.iter().copied().collect();
         self.attr_default = state.attr_default;
         self.sockets = state.sockets.iter().cloned().collect();
+        self.rings = state.rings.clone();
         self.menu = None;
         // После изменения дерева старый расчёт прибавки уже неверен.
         self.preview = None;
@@ -482,6 +486,19 @@ impl TreeView {
         }
         for (points, color) in lit {
             painter.line(points, Stroke::new(lit_w, color));
+        }
+
+        // Радиус самоцвета: узлы внутри кольца получают его свойства.
+        if self.overlay.is_none() {
+            for (id, inner, outer) in &self.rings {
+                let Some(n) = self.index.get(id).map(|i| &self.nodes[*i]).filter(|n| self.visible(n)) else { continue };
+                let p = to_screen(n.pos);
+                painter.circle_filled(p, outer * zoom, Color32::from_rgba_unmultiplied(JEWEL.r(), JEWEL.g(), JEWEL.b(), 9));
+                painter.circle_stroke(p, outer * zoom, Stroke::new(1.2, JEWEL.gamma_multiply(0.55)));
+                if *inner > 0.0 {
+                    painter.circle_stroke(p, inner * zoom, Stroke::new(1.0, JEWEL.gamma_multiply(0.3)));
+                }
+            }
         }
 
         // Узлы.

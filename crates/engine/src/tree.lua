@@ -235,7 +235,8 @@ end
 
 function lens.state()
 	local spec = build.spec
-	local alloc, attrs, sockets = {}, {}, {}
+	local alloc, attrs, sockets, rings = {}, {}, {}, {}
+	local reach = data.gameConstants["PassiveTreeJewelDistanceMultiplier"] or 1
 	for id, node in pairs(spec.allocNodes) do
 		alloc[#alloc + 1] = id
 		if node.isAttribute then attrs[#attrs + 1] = { id, attr_index(node.dn) } end
@@ -243,11 +244,14 @@ function lens.state()
 			local item = lens.equipped("Jewel " .. id)
 			local name = item and (item.title or ((item.namePrefix or "") .. (item.baseName or "") .. (item.nameSuffix or ""))) or ""
 			sockets[#sockets + 1] = { id, name }
+			-- Самоцвет с радиусом действует на узлы вокруг гнезда: окно рисует это кольцо.
+			local radius = item and data.jewelRadius[spec:GetJewelRadiusIndex(item) or 0]
+			if radius then rings[#rings + 1] = { id, radius.inner * reach, radius.outer * reach } end
 		end
 	end
 	local used, ascUsed = spec:CountAllocNodes()
 	return json.encode({
-		alloc = alloc, attrs = attrs, sockets = sockets, attr_default = lens.attr_default(), used = used, asc_used = ascUsed,
+		alloc = alloc, attrs = attrs, sockets = sockets, rings = rings, attr_default = lens.attr_default(), used = used, asc_used = ascUsed,
 		ascendancy = spec.curAscendClassBaseName ~= "None" and spec.curAscendClassBaseName or nil,
 	})
 end

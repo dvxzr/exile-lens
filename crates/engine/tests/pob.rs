@@ -218,6 +218,13 @@ fn spark_build_survives_export_and_import() {
     assert!(engine.equip_item(SOCKET, other_jewel).unwrap());
     assert!((dps(&engine) - promised).abs() < 1e-6);
     assert!(!engine.equip_item(SOCKET, "Rarity: RARE\nWrong Band\nSapphire Ring\nImplicits: 0\n+10 to maximum Life").unwrap());
+    // Самоцвет с радиусом: дерево получает кольцо вокруг гнезда, обычный самоцвет кольца не даёт.
+    assert!(engine.tree_state().unwrap().rings.is_empty());
+    let radius_jewel = "Rarity: RARE\nTest Ring\nTime-Lost Sapphire\nRadius: Medium\nImplicits: 0\nNotable Passive Skills in Radius also grant 5% increased Lightning Damage";
+    assert!(engine.equip_item(SOCKET, radius_jewel).unwrap());
+    let rings = engine.tree_state().unwrap().rings;
+    assert!(rings.len() == 1 && rings[0].0 == 28544 && rings[0].2 > rings[0].1 && rings[0].2 > 500.0, "{rings:?}");
+    std::fs::write(root().join("target/ring-code.txt"), engine.export_code().unwrap()).unwrap();
     // Сборка самоцвета: базы есть, заполнение по урону находит свойства.
     let bases = engine.craft_bases(SOCKET).unwrap();
     assert!(

@@ -325,6 +325,11 @@ T = {
 "lib.yes": ["Yes, delete", "Так, видалити", "Да, удалить", "Oui, supprimer", "Ja, löschen", "Sí, eliminar", "Sim, excluir", "はい、削除", "예, 삭제", "ใช่ ลบเลย", "是，删除", "是，刪除"],
 "lib.keep": ["Keep", "Залишити", "Оставить", "Garder", "Behalten", "Conservar", "Manter", "残す", "유지", "เก็บไว้", "保留", "保留"],
 "lib.failed": ["The build was not saved: {detail}", "Білд не збережено: {detail}", "Билд не сохранён: {detail}", "Le build n'a pas été enregistré : {detail}", "Der Build wurde nicht gespeichert: {detail}", "El build no se guardó: {detail}", "O build não foi salvo: {detail}", "ビルドを保存できませんでした: {detail}", "빌드를 저장하지 못했습니다: {detail}", "บันทึกบิลด์ไม่สำเร็จ: {detail}", "构筑未保存：{detail}", "構築未儲存：{detail}"],
+"lib.ask_title": ["This build has unsaved changes", "У цьому білді є незбережені зміни", "В этом билде есть несохранённые изменения", "Ce build a des changements non enregistrés", "Dieser Build hat ungespeicherte Änderungen", "Este build tiene cambios sin guardar", "Este build tem mudanças não salvas", "このビルドには未保存の変更があります", "이 빌드에 저장되지 않은 변경 사항이 있습니다", "บิลด์นี้มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก", "这个构筑有未保存的更改", "這個構築有未儲存的更改"],
+"lib.ask_text": ["If you continue without saving, the build will be gone.", "Якщо продовжити без збереження, білд зникне.", "Если продолжить без сохранения, билд пропадёт.", "Si tu continues sans enregistrer, le build sera perdu.", "Wenn du ohne Speichern fortfährst, ist der Build weg.", "Si continúas sin guardar, el build se perderá.", "Se continuar sem salvar, o build será perdido.", "保存せずに続けると、ビルドは失われます。", "저장하지 않고 계속하면 빌드가 사라집니다.", "ถ้าทำต่อโดยไม่บันทึก บิลด์จะหายไป", "如果不保存就继续，这个构筑会丢失。", "如果不儲存就繼續，這個構築會遺失。"],
+"lib.ask_save": ["Save and continue", "Зберегти й продовжити", "Сохранить и продолжить", "Enregistrer et continuer", "Speichern und fortfahren", "Guardar y continuar", "Salvar e continuar", "保存して続ける", "저장하고 계속", "บันทึกแล้วทำต่อ", "保存并继续", "儲存並繼續"],
+"lib.ask_drop": ["Don't save", "Не зберігати", "Не сохранять", "Ne pas enregistrer", "Nicht speichern", "No guardar", "Não salvar", "保存しない", "저장 안 함", "ไม่บันทึก", "不保存", "不儲存"],
+"lib.ask_cancel": ["Stay", "Залишитися", "Остаться", "Rester", "Bleiben", "Quedarme", "Ficar", "戻る", "머무르기", "อยู่ต่อ", "留下", "留下"],
 }
 out = os.path.join(os.path.dirname(__file__), "..", "crates", "app", "assets", "lang")
 for i, code in enumerate(L):

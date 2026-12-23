@@ -11,6 +11,8 @@ An open-source alternative to Path of Building: faster and easier to read.
 - My builds: a build saved under a name is written to disk after every change and opens again
   the next time you start the app. The list opens with a click on the build name in the header;
   builds can be renamed and deleted. A build that is not saved is marked in the header.
+  Before unsaved changes would be lost (another build is opened or the window is closed) the app
+  asks whether to save them.
 - Overview: class art, damage by type, what holds your damage up and what would raise it,
   a gear grid with the contribution of every item, and a skills table. Clicking a skill makes
   it the main one.
@@ -30,7 +32,8 @@ An open-source alternative to Path of Building: faster and easier to read.
 - Jewels: every taken jewel socket of the tree is an item slot. A jewel can be tried on, equipped
   and crafted like any other item, its contribution is shown line by line, the suggestions try
   unique jewels too, and the comparison carries jewels over together with their sockets. On the
-  tree a socket with a jewel is marked and its tooltip names the jewel.
+  tree a socket with a jewel is marked, its tooltip names the jewel, and a jewel with a radius
+  draws the ring it reaches.
 - Damage breakdown: the chain from the skill's base damage to damage per second, with the
   multiplier at every step. Below it, the sources: which item or tree node gives how many percent.
 - Comparison: your build on the left, the other one on the right, the stats in the middle. Below,
@@ -58,7 +61,9 @@ An open-source alternative to Path of Building: faster and easier to read.
   T1 and the position of the value within its range. Every property says what it will give; one
   button fills the item for damage.
 
-Not there yet: the radius of a jewel drawn on the tree.
+Not there yet: importing a character straight from the game account. Path of Building does it
+through the game's OAuth API under its own registered application; Exile Lens needs its own
+registration with Grinding Gear Games before it can offer the same.
 
 ## Languages
 
@@ -121,6 +126,7 @@ and after `cargo clean`.
 | `--attr-menu <node>` | for a screenshot: open the options of a taken attribute node |
 | `--share`, `--share-save` | for a screenshot: open the share window, save the build card (folder from `EXILE_LENS_SHARE_DIR`, by default Pictures) |
 | `--notes`, `--notes-text <text>` | for a screenshot: open the notes, write this text into the build first |
+| `--replace-demo` | for checks: after the first change ask to open the example, which brings up the unsaved-changes question |
 | `--builds-dir <folder>`, `--builds`, `--save-as <name>` | for checks: keep saved builds in this folder, open My builds, save the build under a name |
 | `--search <query>`, `--search-go` | for a screenshot: open the search with a query, follow the first result |
 | `--height <pixels>` | for a screenshot: window height, so a long screen fits in one picture |
